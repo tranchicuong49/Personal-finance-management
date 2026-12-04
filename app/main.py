@@ -1,6 +1,9 @@
+"""Điểm khởi chạy ứng dụng FastAPI và đăng ký các router."""
+
 from fastapi import FastAPI
 
 from app.core.config import settings
+from app.routers.auth import router as auth_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -22,9 +25,11 @@ def health_check():
     return {"status": "ok"}
 
 
-# Các router sẽ được đăng ký tại đây ở các bước tiếp theo:
-# app.include_router(auth.router, prefix="/api/v1/auth", tags=["Authentication"])
-# app.include_router(users.router, prefix="/api/v1/users", tags=["Users"])
-# app.include_router(categories.router, prefix="/api/v1/categories", tags=["Categories"])
-# app.include_router(transactions.router, prefix="/api/v1/transactions", tags=["Transactions"])
-# app.include_router(statistics.router, prefix="/api/v1/statistics", tags=["Statistics"])
+# Đăng ký các router
+app.include_router(auth_router)
+
+# Các router sẽ được đăng ký tiếp ở các bước sau:
+# app.include_router(users_router)
+# app.include_router(categories_router)
+# app.include_router(transactions_router)
+# app.include_router(statistics_router)

@@ -1,3 +1,5 @@
+"""Định nghĩa bảng User trong cơ sở dữ liệu."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, Integer, String, func

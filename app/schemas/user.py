@@ -1,0 +1,51 @@
+"""Định nghĩa dữ liệu đăng ký và phản hồi cho User."""
+
+import re
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+class UserCreate(BaseModel):
+    """Schema nhận dữ liệu đăng ký tài khoản từ client."""
+
+    username: str = Field(..., min_length=3, max_length=50)
+    email: EmailStr = Field(..., max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Username không được để trống")
+        if len(cleaned) < 3:
+            raise ValueError("Username phải có ít nhất 3 ký tự")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", cleaned):
+            raise ValueError(
+                "Username chỉ được chứa chữ cái, chữ số và các ký tự '_', '.', '-'"
+            )
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Mật khẩu không được chỉ chứa khoảng trắng")
+        if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
+            raise ValueError("Mật khẩu phải chứa ít nhất một chữ cái và một chữ số")
+        return value
+
+
+class UserResponse(BaseModel):
+    """Schema phản hồi thông tin người dùng (không chứa mật khẩu)."""
+
+    id: int
+    username: str
+    email: EmailStr
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+UserRegister = UserCreate
