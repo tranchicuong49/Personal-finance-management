@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.schemas.user import UserRegister, UserResponse
-from app.services.auth_service import register_user
+from app.schemas.user import TokenResponse, UserLogin, UserRegister, UserResponse
+from app.services.auth_service import login_user, register_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -22,3 +22,17 @@ def register(
 ) -> UserResponse:
     """Tiếp nhận yêu cầu đăng ký và trả về thông tin người dùng vừa tạo."""
     return register_user(db, user_in)
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Đăng nhập tài khoản (UC-02)",
+)
+def login(
+    credentials: UserLogin,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Tiếp nhận username/email và mật khẩu, trả về JWT Access Token."""
+    return login_user(db, credentials)

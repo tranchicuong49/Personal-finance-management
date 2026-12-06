@@ -49,3 +49,25 @@ class UserResponse(BaseModel):
 
 
 UserRegister = UserCreate
+
+
+class UserLogin(BaseModel):
+    """Schema nhận dữ liệu đăng nhập từ client."""
+
+    username_or_email: str = Field(..., min_length=1, max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("username_or_email")
+    @classmethod
+    def validate_username_or_email(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Username hoặc email không được để trống")
+        return cleaned
+
+
+class TokenResponse(BaseModel):
+    """Schema phản hồi JWT Access Token sau khi đăng nhập thành công."""
+
+    access_token: str
+    token_type: str = "bearer"

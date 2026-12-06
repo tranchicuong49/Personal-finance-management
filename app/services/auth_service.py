@@ -1,12 +1,12 @@
 """Xử lý nghiệp vụ xác thực người dùng."""
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
+from app.core.security import create_access_token, hash_password, verify_password
 from app.models.user import User
-from app.schemas.user import UserCreate, UserResponse
+from app.schemas.user import TokenResponse, UserCreate, UserLogin, UserResponse
 
 
 def get_user_by_username(db: Session, username: str) -> User | None:
@@ -44,3 +44,27 @@ def register_user(db: Session, user_in: UserCreate) -> UserResponse:
     db.commit()
     db.refresh(user)
     return UserResponse.model_validate(user)
+
+
+def get_user_by_username_or_email(db: Session, identifier: str) -> User | None:
+    """Tìm một User theo username hoặc email."""
+    stmt = select(User).where(
+        or_(User.username == identifier, User.email == identifier)
+    )
+    return db.scalar(stmt)
+
+
+def login_user(db: Session, credentials: UserLogin) -> TokenResponse:
+    """Xử lý nghiệp vụ đăng nhập và cấp JWT Access Token (UC-02)."""
+    auth_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Thông tin đăng nhập không chính xác",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+    user = get_user_by_username_or_email(db, credentials.username_or_email)
+    if user is None or not verify_password(credentials.password, user.password_hash):
+        raise auth_error
+
+    access_token = create_access_token(subject=user.id)
+    return TokenResponse(access_token=access_token, token_type="bearer")
