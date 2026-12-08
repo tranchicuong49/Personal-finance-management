@@ -93,6 +93,7 @@ personal-finance-management/
 │   │
 │   ├── services/                # Xử lý nghiệp vụ, tách khỏi router
 │   │   ├── __init__.py
+│   │   ├── auth_service.py        # Logic nghiệp vụ xác thực người dùng
 │   │   ├── category_service.py    # Logic nghiệp vụ danh mục
 │   │   ├── transaction_service.py # Logic nghiệp vụ giao dịch
 │   │   └── statistics_service.py  # Logic tính toán thống kê

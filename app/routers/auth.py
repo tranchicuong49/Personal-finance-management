@@ -4,8 +4,17 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.schemas.user import TokenResponse, UserLogin, UserRegister, UserResponse
-from app.services.auth_service import login_user, register_user
+from app.dependencies.auth import get_current_user
+from app.models.user import User
+from app.schemas.user import (
+    MessageResponse,
+    TokenResponse,
+    UserChangePassword,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
+from app.services.auth_service import change_password, login_user, register_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -36,3 +45,18 @@ def login(
 ) -> TokenResponse:
     """Tiếp nhận username/email và mật khẩu, trả về JWT Access Token."""
     return login_user(db, credentials)
+
+
+@router.post(
+    "/change-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Đổi mật khẩu tài khoản (UC-05)",
+)
+def change_user_password(
+    data: UserChangePassword,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Đổi mật khẩu cho người dùng đang đăng nhập sau khi xác thực JWT."""
+    return change_password(db, current_user, data)

@@ -6,6 +6,15 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
+def _validate_strong_password(value: str) -> str:
+    """Kiểm tra mật khẩu không chỉ gồm khoảng trắng, có ít nhất 1 chữ cái và 1 chữ số."""
+    if not value.strip():
+        raise ValueError("Mật khẩu không được chỉ chứa khoảng trắng")
+    if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
+        raise ValueError("Mật khẩu phải chứa ít nhất một chữ cái và một chữ số")
+    return value
+
+
 class UserCreate(BaseModel):
     """Schema nhận dữ liệu đăng ký tài khoản từ client."""
 
@@ -30,11 +39,7 @@ class UserCreate(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Mật khẩu không được chỉ chứa khoảng trắng")
-        if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
-            raise ValueError("Mật khẩu phải chứa ít nhất một chữ cái và một chữ số")
-        return value
+        return _validate_strong_password(value)
 
 
 class UserResponse(BaseModel):
@@ -71,3 +76,21 @@ class TokenResponse(BaseModel):
 
     access_token: str
     token_type: str = "bearer"
+
+
+class UserChangePassword(BaseModel):
+    """Schema nhận dữ liệu đổi mật khẩu từ người dùng đã đăng nhập."""
+
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return _validate_strong_password(value)
+
+
+class MessageResponse(BaseModel):
+    """Schema phản hồi thông báo chung."""
+
+    message: str

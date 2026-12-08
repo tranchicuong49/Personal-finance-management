@@ -6,7 +6,14 @@ from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.user import User
-from app.schemas.user import TokenResponse, UserCreate, UserLogin, UserResponse
+from app.schemas.user import (
+    MessageResponse,
+    TokenResponse,
+    UserChangePassword,
+    UserCreate,
+    UserLogin,
+    UserResponse,
+)
 
 
 def get_user_by_id(db: Session, user_id: int) -> User | None:
@@ -74,3 +81,28 @@ def login_user(db: Session, credentials: UserLogin) -> TokenResponse:
 
     access_token = create_access_token(subject=user.id)
     return TokenResponse(access_token=access_token, token_type="bearer")
+
+
+def change_password(
+    db: Session,
+    current_user: User,
+    data: UserChangePassword,
+) -> MessageResponse:
+    """Xử lý nghiệp vụ đổi mật khẩu cho người dùng đang đăng nhập (UC-05)."""
+    if not verify_password(data.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu hiện tại không chính xác",
+        )
+
+    if verify_password(data.new_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu mới không được trùng với mật khẩu hiện tại",
+        )
+
+    current_user.password_hash = hash_password(data.new_password)
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return MessageResponse(message="Đổi mật khẩu thành công")
