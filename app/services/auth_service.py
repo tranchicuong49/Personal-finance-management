@@ -9,6 +9,12 @@ from app.models.user import User
 from app.schemas.user import TokenResponse, UserCreate, UserLogin, UserResponse
 
 
+def get_user_by_id(db: Session, user_id: int) -> User | None:
+    """Tìm một User trong bảng users theo id."""
+    stmt = select(User).where(User.id == user_id)
+    return db.scalar(stmt)
+
+
 def get_user_by_username(db: Session, username: str) -> User | None:
     """Tìm một User trong bảng users theo username."""
     stmt = select(User).where(User.username == username)
