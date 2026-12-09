@@ -6,6 +6,7 @@ from app.schemas.user import (
     UserLogin,
     UserRegister,
     UserResponse,
+    UserUpdate,
 )
 
 __all__ = [
@@ -15,5 +16,6 @@ __all__ = [
     "UserLogin",
     "TokenResponse",
     "UserChangePassword",
+    "UserUpdate",
     "MessageResponse",
 ]

@@ -6,6 +6,20 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
+def _validate_username(value: str) -> str:
+    """Kiểm tra và chuẩn hóa username dùng chung cho đăng ký và cập nhật hồ sơ."""
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Username không được để trống")
+    if len(cleaned) < 3:
+        raise ValueError("Username phải có ít nhất 3 ký tự")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", cleaned):
+        raise ValueError(
+            "Username chỉ được chứa chữ cái, chữ số và các ký tự '_', '.', '-'"
+        )
+    return cleaned
+
+
 def _validate_strong_password(value: str) -> str:
     """Kiểm tra mật khẩu không chỉ gồm khoảng trắng, có ít nhất 1 chữ cái và 1 chữ số."""
     if not value.strip():
@@ -25,16 +39,7 @@ class UserCreate(BaseModel):
     @field_validator("username")
     @classmethod
     def validate_username(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Username không được để trống")
-        if len(cleaned) < 3:
-            raise ValueError("Username phải có ít nhất 3 ký tự")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+", cleaned):
-            raise ValueError(
-                "Username chỉ được chứa chữ cái, chữ số và các ký tự '_', '.', '-'"
-            )
-        return cleaned
+        return _validate_username(value)
 
     @field_validator("password")
     @classmethod
@@ -94,3 +99,16 @@ class MessageResponse(BaseModel):
     """Schema phản hồi thông báo chung."""
 
     message: str
+
+
+class UserUpdate(BaseModel):
+    """Schema nhận dữ liệu cập nhật hồ sơ cá nhân (chỉ cho phép đổi username)."""
+
+    username: str = Field(..., min_length=3, max_length=50)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        return _validate_username(value)
