@@ -41,3 +41,16 @@ def create_category(
 
     db.refresh(category)
     return category
+
+
+def get_categories(
+    db: Session,
+    current_user: User,
+) -> list[Category]:
+    """Lấy danh sách danh mục thuộc về người dùng hiện tại, sắp xếp theo id tăng dần (UC-07)."""
+    stmt = (
+        select(Category)
+        .where(Category.user_id == current_user.id)
+        .order_by(Category.id.asc())
+    )
+    return list(db.scalars(stmt).all())

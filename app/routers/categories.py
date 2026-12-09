@@ -7,9 +7,28 @@ from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.category import CategoryCreate, CategoryResponse
-from app.services.category_service import CategoryAlreadyExistsError, create_category
+from app.services.category_service import (
+    CategoryAlreadyExistsError,
+    create_category,
+    get_categories,
+)
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
+
+
+@router.get(
+    "",
+    response_model=list[CategoryResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách danh mục thu/chi (UC-07)",
+)
+def list_user_categories(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CategoryResponse]:
+    """Lấy toàn bộ danh mục thuộc về người dùng đang đăng nhập."""
+    categories = get_categories(db, current_user)
+    return [CategoryResponse.model_validate(cat) for cat in categories]
 
 
 @router.post(
