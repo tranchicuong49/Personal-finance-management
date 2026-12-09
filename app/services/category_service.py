@@ -1,0 +1,43 @@
+"""Xử lý nghiệp vụ quản lý danh mục thu chi."""
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models.category import Category
+from app.models.user import User
+from app.schemas.category import CategoryCreate
+
+
+class CategoryAlreadyExistsError(Exception):
+    """Ngoại lệ phát sinh khi danh mục cùng tên và loại đã tồn tại với user."""
+
+
+def create_category(
+    db: Session,
+    current_user: User,
+    data: CategoryCreate,
+) -> Category:
+    """Tạo mới một danh mục thu/chi thuộc về người dùng hiện tại (UC-06)."""
+    stmt = select(Category).where(
+        Category.user_id == current_user.id,
+        Category.name == data.name,
+        Category.type == data.type,
+    )
+    if db.scalar(stmt) is not None:
+        raise CategoryAlreadyExistsError("Danh mục đã tồn tại")
+
+    category = Category(
+        user_id=current_user.id,
+        name=data.name,
+        type=data.type,
+    )
+    db.add(category)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise CategoryAlreadyExistsError("Danh mục đã tồn tại") from exc
+
+    db.refresh(category)
+    return category
