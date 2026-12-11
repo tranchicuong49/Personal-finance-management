@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.core.config import settings
 from app.routers.auth import router as auth_router
 from app.routers.categories import router as categories_router
+from app.routers.transactions import router as transactions_router
 from app.routers.users import router as users_router
 
 app = FastAPI(
@@ -31,7 +32,7 @@ def health_check():
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(categories_router)
+app.include_router(transactions_router)
 
 # Các router sẽ được đăng ký tiếp ở các bước sau:
-# app.include_router(transactions_router)
 # app.include_router(statistics_router)

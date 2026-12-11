@@ -1,4 +1,5 @@
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
+from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.schemas.user import (
     MessageResponse,
     TokenResponse,
@@ -22,4 +23,6 @@ __all__ = [
     "CategoryCreate",
     "CategoryUpdate",
     "CategoryResponse",
+    "TransactionCreate",
+    "TransactionResponse",
 ]
