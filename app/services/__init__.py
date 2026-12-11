@@ -1,8 +1,11 @@
 from app.services.auth_service import change_password, login_user, register_user
 from app.services.category_service import (
     CategoryAlreadyExistsError,
+    CategoryInUseError,
     CategoryTypeInUseError,
+    category_has_transactions,
     create_category,
+    delete_category,
     get_categories,
     get_category_by_id,
     update_category,
@@ -15,10 +18,13 @@ __all__ = [
     "change_password",
     "update_username",
     "UsernameAlreadyExistsError",
+    "category_has_transactions",
     "create_category",
     "get_categories",
     "get_category_by_id",
     "update_category",
+    "delete_category",
     "CategoryAlreadyExistsError",
     "CategoryTypeInUseError",
+    "CategoryInUseError",
 ]

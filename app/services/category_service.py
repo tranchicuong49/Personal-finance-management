@@ -18,6 +18,20 @@ class CategoryTypeInUseError(Exception):
     """Ngoại lệ phát sinh khi đổi loại danh mục đã có giao dịch tham chiếu (BR-22)."""
 
 
+class CategoryInUseError(Exception):
+    """Ngoại lệ phát sinh khi xóa danh mục đang có giao dịch tham chiếu (BR-08)."""
+
+
+def category_has_transactions(db: Session, category_id: int) -> bool:
+    """Kiểm tra danh mục có đang được giao dịch nào tham chiếu hay không."""
+    count_stmt = (
+        select(func.count())
+        .select_from(Transaction)
+        .where(Transaction.category_id == category_id)
+    )
+    return (db.scalar(count_stmt) or 0) > 0
+
+
 def create_category(
     db: Session,
     current_user: User,
@@ -92,17 +106,10 @@ def update_category(
     if new_name == category.name and new_type == category.type:
         return category
 
-    if new_type != category.type:
-        count_stmt = (
-            select(func.count())
-            .select_from(Transaction)
-            .where(Transaction.category_id == category.id)
+    if new_type != category.type and category_has_transactions(db, category.id):
+        raise CategoryTypeInUseError(
+            "Không thể thay đổi loại danh mục khi đã có giao dịch sử dụng"
         )
-        tx_count = db.scalar(count_stmt) or 0
-        if tx_count > 0:
-            raise CategoryTypeInUseError(
-                "Không thể thay đổi loại danh mục khi đã có giao dịch sử dụng"
-            )
 
     dup_stmt = select(Category).where(
         Category.user_id == current_user.id,
@@ -128,3 +135,30 @@ def update_category(
 
     db.refresh(category)
     return category
+
+
+def delete_category(
+    db: Session,
+    current_user: User,
+    category_id: int,
+) -> bool:
+    """Xóa vĩnh viễn danh mục thuộc về người dùng hiện tại nếu chưa có giao dịch sử dụng (UC-10)."""
+    category = get_category_by_id(db, current_user, category_id)
+    if category is None:
+        return False
+
+    if category_has_transactions(db, category.id):
+        raise CategoryInUseError(
+            "Không thể xóa danh mục đang có giao dịch sử dụng"
+        )
+
+    db.delete(category)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise CategoryInUseError(
+            "Không thể xóa danh mục đang có giao dịch sử dụng"
+        ) from exc
+
+    return True
