@@ -1,16 +1,21 @@
 """Xử lý nghiệp vụ quản lý danh mục thu chi."""
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.category import Category
+from app.models.transaction import Transaction
 from app.models.user import User
-from app.schemas.category import CategoryCreate
+from app.schemas.category import CategoryCreate, CategoryUpdate
 
 
 class CategoryAlreadyExistsError(Exception):
     """Ngoại lệ phát sinh khi danh mục cùng tên và loại đã tồn tại với user."""
+
+
+class CategoryTypeInUseError(Exception):
+    """Ngoại lệ phát sinh khi đổi loại danh mục đã có giao dịch tham chiếu (BR-22)."""
 
 
 def create_category(
@@ -67,3 +72,59 @@ def get_category_by_id(
         Category.user_id == current_user.id,
     )
     return db.scalars(stmt).first()
+
+
+def update_category(
+    db: Session,
+    current_user: User,
+    category_id: int,
+    data: CategoryUpdate,
+) -> Category | None:
+    """Cập nhật tên và/hoặc loại danh mục thuộc về người dùng hiện tại (UC-09)."""
+    category = get_category_by_id(db, current_user, category_id)
+    if category is None:
+        return None
+
+    updates = data.model_dump(exclude_unset=True)
+    new_name = updates.get("name", category.name)
+    new_type = updates.get("type", category.type)
+
+    if new_name == category.name and new_type == category.type:
+        return category
+
+    if new_type != category.type:
+        count_stmt = (
+            select(func.count())
+            .select_from(Transaction)
+            .where(Transaction.category_id == category.id)
+        )
+        tx_count = db.scalar(count_stmt) or 0
+        if tx_count > 0:
+            raise CategoryTypeInUseError(
+                "Không thể thay đổi loại danh mục khi đã có giao dịch sử dụng"
+            )
+
+    dup_stmt = select(Category).where(
+        Category.user_id == current_user.id,
+        Category.name == new_name,
+        Category.type == new_type,
+        Category.id != category.id,
+    )
+    if db.scalar(dup_stmt) is not None:
+        raise CategoryAlreadyExistsError("Danh mục đã tồn tại")
+
+    category.name = new_name
+    category.type = new_type
+    db.add(category)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "fk_transactions_category_user_type" in str(exc):
+            raise CategoryTypeInUseError(
+                "Không thể thay đổi loại danh mục khi đã có giao dịch sử dụng"
+            ) from exc
+        raise CategoryAlreadyExistsError("Danh mục đã tồn tại") from exc
+
+    db.refresh(category)
+    return category

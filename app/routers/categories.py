@@ -6,12 +6,14 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.category import CategoryCreate, CategoryResponse
+from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
 from app.services.category_service import (
     CategoryAlreadyExistsError,
+    CategoryTypeInUseError,
     create_category,
     get_categories,
     get_category_by_id,
+    update_category,
 )
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
@@ -72,4 +74,33 @@ def create_user_category(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+    return CategoryResponse.model_validate(category)
+
+
+@router.patch(
+    "/{category_id}",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật danh mục thu/chi (UC-09)",
+)
+def update_user_category(
+    category_id: int,
+    data: CategoryUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CategoryResponse:
+    """Cập nhật tên hoặc loại danh mục thuộc về người dùng đang đăng nhập."""
+    try:
+        category = update_category(db, current_user, category_id, data)
+    except (CategoryAlreadyExistsError, CategoryTypeInUseError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    if category is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy danh mục",
+        )
     return CategoryResponse.model_validate(category)
