@@ -3,6 +3,7 @@ from app.services.category_service import (
     CategoryAlreadyExistsError,
     create_category,
     get_categories,
+    get_category_by_id,
 )
 from app.services.user_service import UsernameAlreadyExistsError, update_username
 
@@ -14,5 +15,6 @@ __all__ = [
     "UsernameAlreadyExistsError",
     "create_category",
     "get_categories",
+    "get_category_by_id",
     "CategoryAlreadyExistsError",
 ]

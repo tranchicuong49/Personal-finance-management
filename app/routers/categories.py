@@ -11,6 +11,7 @@ from app.services.category_service import (
     CategoryAlreadyExistsError,
     create_category,
     get_categories,
+    get_category_by_id,
 )
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
@@ -29,6 +30,27 @@ def list_user_categories(
     """Lấy toàn bộ danh mục thuộc về người dùng đang đăng nhập."""
     categories = get_categories(db, current_user)
     return [CategoryResponse.model_validate(cat) for cat in categories]
+
+
+@router.get(
+    "/{category_id}",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem chi tiết danh mục thu/chi (UC-08)",
+)
+def read_user_category(
+    category_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CategoryResponse:
+    """Xem thông tin chi tiết một danh mục thuộc về người dùng đang đăng nhập."""
+    category = get_category_by_id(db, current_user, category_id)
+    if category is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy danh mục",
+        )
+    return CategoryResponse.model_validate(category)
 
 
 @router.post(

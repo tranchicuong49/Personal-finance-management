@@ -54,3 +54,16 @@ def get_categories(
         .order_by(Category.id.asc())
     )
     return list(db.scalars(stmt).all())
+
+
+def get_category_by_id(
+    db: Session,
+    current_user: User,
+    category_id: int,
+) -> Category | None:
+    """Tìm danh mục theo id thuộc về chính người dùng hiện tại (UC-08)."""
+    stmt = select(Category).where(
+        Category.id == category_id,
+        Category.user_id == current_user.id,
+    )
+    return db.scalars(stmt).first()
