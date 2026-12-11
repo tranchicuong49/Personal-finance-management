@@ -17,6 +17,7 @@ from app.services.transaction_service import (
     TransactionCategoryNotFoundError,
     TransactionCategoryTypeMismatchError,
     create_transaction,
+    get_transaction_by_id,
     get_transactions,
 )
 
@@ -50,6 +51,27 @@ def list_user_transactions(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get(
+    "/{transaction_id}",
+    response_model=TransactionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem chi tiết giao dịch thu/chi (UC-13)",
+)
+def read_user_transaction(
+    transaction_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TransactionResponse:
+    """Xem thông tin chi tiết một giao dịch thuộc về người dùng đang đăng nhập."""
+    transaction = get_transaction_by_id(db, current_user, transaction_id)
+    if transaction is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy giao dịch",
+        )
+    return TransactionResponse.model_validate(transaction)
 
 
 @router.post(

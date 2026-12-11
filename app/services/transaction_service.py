@@ -91,3 +91,16 @@ def get_transactions(
     )
     items = list(db.scalars(list_stmt).all())
     return items, total
+
+
+def get_transaction_by_id(
+    db: Session,
+    current_user: User,
+    transaction_id: int,
+) -> Transaction | None:
+    """Tìm giao dịch theo id thuộc về chính người dùng hiện tại (UC-13)."""
+    stmt = select(Transaction).where(
+        Transaction.id == transaction_id,
+        Transaction.user_id == current_user.id,
+    )
+    return db.scalars(stmt).first()
