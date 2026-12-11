@@ -1,5 +1,8 @@
 """Xử lý nghiệp vụ quản lý giao dịch thu chi."""
 
+from typing import Literal
+
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -54,3 +57,50 @@ def create_transaction(
 
     db.refresh(transaction)
     return transaction
+
+
+def get_transactions(
+    db: Session,
+    current_user: User,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    order: Literal["asc", "desc"] = "desc",
+) -> tuple[list[Transaction], int]:
+    """Lấy danh sách giao dịch có phân trang và tổng số dòng của người dùng hiện tại (UC-12)."""
+    conditions = [Transaction.user_id == current_user.id]
+
+    count_stmt = (
+        select(func.count())
+        .select_from(Transaction)
+        .where(*conditions)
+    )
+    total = db.scalar(count_stmt) or 0
+
+    if order == "asc":
+        order_clauses = (Transaction.transaction_date.asc(), Transaction.id.asc())
+    else:
+        order_clauses = (Transaction.transaction_date.desc(), Transaction.id.desc())
+
+    list_stmt = (
+        select(Transaction)
+        .where(*conditions)
+        .order_by(*order_clauses)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = list(db.scalars(list_stmt).all())
+    return items, total
+
+
+def get_transaction_by_id(
+    db: Session,
+    current_user: User,
+    transaction_id: int,
+) -> Transaction | None:
+    """Tìm giao dịch theo id thuộc về chính người dùng hiện tại (UC-13)."""
+    stmt = select(Transaction).where(
+        Transaction.id == transaction_id,
+        Transaction.user_id == current_user.id,
+    )
+    return db.scalars(stmt).first()

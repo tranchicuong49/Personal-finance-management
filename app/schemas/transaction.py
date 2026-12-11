@@ -43,3 +43,12 @@ class TransactionResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class TransactionListResponse(BaseModel):
+    """Schema phản hồi danh sách giao dịch có phân trang (UC-12)."""
+
+    items: list[TransactionResponse]
+    total: int
+    page: int
+    page_size: int
