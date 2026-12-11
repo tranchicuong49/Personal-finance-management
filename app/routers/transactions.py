@@ -1,19 +1,55 @@
 """API quản lý giao dịch thu chi của người dùng."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.transaction import TransactionCreate, TransactionResponse
+from app.schemas.transaction import (
+    TransactionCreate,
+    TransactionListResponse,
+    TransactionResponse,
+)
 from app.services.transaction_service import (
     TransactionCategoryNotFoundError,
     TransactionCategoryTypeMismatchError,
     create_transaction,
+    get_transactions,
 )
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
+
+
+@router.get(
+    "",
+    response_model=TransactionListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách giao dịch có phân trang (UC-12)",
+)
+def list_user_transactions(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    order: Literal["asc", "desc"] = Query(default="desc"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TransactionListResponse:
+    """Lấy danh sách giao dịch thuộc về người dùng đang đăng nhập kèm phân trang."""
+    items, total = get_transactions(
+        db,
+        current_user,
+        page=page,
+        page_size=page_size,
+        order=order,
+    )
+    return TransactionListResponse(
+        items=[TransactionResponse.model_validate(tx) for tx in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post(
