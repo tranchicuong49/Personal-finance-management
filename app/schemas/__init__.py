@@ -3,6 +3,7 @@ from app.schemas.transaction import (
     TransactionCreate,
     TransactionListResponse,
     TransactionResponse,
+    TransactionUpdate,
 )
 from app.schemas.user import (
     MessageResponse,
@@ -28,6 +29,7 @@ __all__ = [
     "CategoryUpdate",
     "CategoryResponse",
     "TransactionCreate",
+    "TransactionUpdate",
     "TransactionResponse",
     "TransactionListResponse",
 ]

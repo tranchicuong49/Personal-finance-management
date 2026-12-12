@@ -12,13 +12,16 @@ from app.schemas.transaction import (
     TransactionCreate,
     TransactionListResponse,
     TransactionResponse,
+    TransactionUpdate,
 )
 from app.services.transaction_service import (
     TransactionCategoryNotFoundError,
     TransactionCategoryTypeMismatchError,
+    TransactionNotFoundError,
     create_transaction,
     get_transaction_by_id,
     get_transactions,
+    update_transaction,
 )
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
@@ -89,6 +92,34 @@ def create_user_transaction(
     try:
         transaction = create_transaction(db, current_user, data)
     except TransactionCategoryNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except TransactionCategoryTypeMismatchError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    return TransactionResponse.model_validate(transaction)
+
+
+@router.patch(
+    "/{transaction_id}",
+    response_model=TransactionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật giao dịch thu/chi (UC-14)",
+)
+def update_user_transaction(
+    transaction_id: int,
+    data: TransactionUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TransactionResponse:
+    """Cập nhật một hoặc nhiều trường của giao dịch thuộc về người dùng đang đăng nhập."""
+    try:
+        transaction = update_transaction(db, current_user, transaction_id, data)
+    except (TransactionNotFoundError, TransactionCategoryNotFoundError) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),

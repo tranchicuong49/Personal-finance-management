@@ -13,9 +13,11 @@ from app.services.category_service import (
 from app.services.transaction_service import (
     TransactionCategoryNotFoundError,
     TransactionCategoryTypeMismatchError,
+    TransactionNotFoundError,
     create_transaction,
     get_transaction_by_id,
     get_transactions,
+    update_transaction,
 )
 from app.services.user_service import UsernameAlreadyExistsError, update_username
 
@@ -37,6 +39,8 @@ __all__ = [
     "create_transaction",
     "get_transactions",
     "get_transaction_by_id",
+    "update_transaction",
+    "TransactionNotFoundError",
     "TransactionCategoryNotFoundError",
     "TransactionCategoryTypeMismatchError",
 ]

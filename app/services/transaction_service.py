@@ -8,8 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.models.transaction import Transaction
 from app.models.user import User
-from app.schemas.transaction import TransactionCreate
+from app.schemas.transaction import TransactionCreate, TransactionUpdate
 from app.services.category_service import get_category_by_id
+
+
+class TransactionNotFoundError(Exception):
+    """Ngoại lệ phát sinh khi giao dịch không tồn tại hoặc không thuộc về user."""
 
 
 class TransactionCategoryNotFoundError(Exception):
@@ -104,3 +108,46 @@ def get_transaction_by_id(
         Transaction.user_id == current_user.id,
     )
     return db.scalars(stmt).first()
+
+
+def update_transaction(
+    db: Session,
+    current_user: User,
+    transaction_id: int,
+    data: TransactionUpdate,
+) -> Transaction:
+    """Cập nhật thông tin giao dịch thuộc về người dùng hiện tại (UC-14)."""
+    transaction = get_transaction_by_id(db, current_user, transaction_id)
+    if transaction is None:
+        raise TransactionNotFoundError("Không tìm thấy giao dịch")
+
+    updates = data.model_dump(exclude_unset=True)
+    new_category_id = updates.get("category_id", transaction.category_id)
+    new_type = updates.get("type", transaction.type)
+
+    if "category_id" in updates or "type" in updates:
+        category = get_category_by_id(db, current_user, new_category_id)
+        if category is None:
+            raise TransactionCategoryNotFoundError("Không tìm thấy danh mục")
+        if category.type != new_type:
+            raise TransactionCategoryTypeMismatchError(
+                "Loại giao dịch không khớp với loại danh mục"
+            )
+
+    for field_name, value in updates.items():
+        setattr(transaction, field_name, value)
+
+    db.add(transaction)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        latest_category = get_category_by_id(db, current_user, new_category_id)
+        if latest_category is not None and latest_category.type != new_type:
+            raise TransactionCategoryTypeMismatchError(
+                "Loại giao dịch không khớp với loại danh mục"
+            ) from exc
+        raise TransactionCategoryNotFoundError("Không tìm thấy danh mục") from exc
+
+    db.refresh(transaction)
+    return transaction
