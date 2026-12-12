@@ -10,6 +10,14 @@ from app.services.category_service import (
     get_category_by_id,
     update_category,
 )
+from app.services.statistics_service import (
+    get_balance,
+    get_category_statistics,
+    get_monthly_statistics,
+    get_total_by_type,
+    get_total_expense,
+    get_total_income,
+)
 from app.services.transaction_service import (
     TransactionCategoryNotFoundError,
     TransactionCategoryTypeMismatchError,
@@ -45,4 +53,10 @@ __all__ = [
     "TransactionNotFoundError",
     "TransactionCategoryNotFoundError",
     "TransactionCategoryTypeMismatchError",
+    "get_total_by_type",
+    "get_total_income",
+    "get_total_expense",
+    "get_balance",
+    "get_monthly_statistics",
+    "get_category_statistics",
 ]
