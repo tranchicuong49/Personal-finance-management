@@ -1,5 +1,6 @@
 """Xử lý nghiệp vụ quản lý giao dịch thu chi."""
 
+from datetime import date
 from typing import Literal
 
 from sqlalchemy import func, select
@@ -70,9 +71,21 @@ def get_transactions(
     page: int = 1,
     page_size: int = 20,
     order: Literal["asc", "desc"] = "desc",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tx_type: Literal["income", "expense"] | None = None,
+    category_id: int | None = None,
 ) -> tuple[list[Transaction], int]:
-    """Lấy danh sách giao dịch có phân trang và tổng số dòng của người dùng hiện tại (UC-12)."""
+    """Lấy và lọc danh sách giao dịch có phân trang của người dùng hiện tại (UC-12 / UC-16)."""
     conditions = [Transaction.user_id == current_user.id]
+    if date_from is not None:
+        conditions.append(Transaction.transaction_date >= date_from)
+    if date_to is not None:
+        conditions.append(Transaction.transaction_date <= date_to)
+    if tx_type is not None:
+        conditions.append(Transaction.type == tx_type)
+    if category_id is not None:
+        conditions.append(Transaction.category_id == category_id)
 
     count_stmt = (
         select(func.count())

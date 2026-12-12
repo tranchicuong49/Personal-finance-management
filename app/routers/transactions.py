@@ -1,5 +1,6 @@
 """API quản lý giao dịch thu chi của người dùng."""
 
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -32,22 +33,36 @@ router = APIRouter(prefix="/transactions", tags=["Transactions"])
     "",
     response_model=TransactionListResponse,
     status_code=status.HTTP_200_OK,
-    summary="Lấy danh sách giao dịch có phân trang (UC-12)",
+    summary="Lấy và lọc danh sách giao dịch có phân trang (UC-12 / UC-16)",
 )
 def list_user_transactions(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     order: Literal["asc", "desc"] = Query(default="desc"),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    type: Literal["income", "expense"] | None = Query(default=None),
+    category_id: int | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TransactionListResponse:
-    """Lấy danh sách giao dịch thuộc về người dùng đang đăng nhập kèm phân trang."""
+    """Lấy và lọc danh sách giao dịch thuộc về người dùng đang đăng nhập kèm phân trang."""
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="date_from không được lớn hơn date_to",
+        )
+
     items, total = get_transactions(
         db,
         current_user,
         page=page,
         page_size=page_size,
         order=order,
+        date_from=date_from,
+        date_to=date_to,
+        tx_type=type,
+        category_id=category_id,
     )
     return TransactionListResponse(
         items=[TransactionResponse.model_validate(tx) for tx in items],
