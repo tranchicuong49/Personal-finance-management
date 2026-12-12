@@ -151,3 +151,17 @@ def update_transaction(
 
     db.refresh(transaction)
     return transaction
+
+
+def delete_transaction(
+    db: Session,
+    current_user: User,
+    transaction_id: int,
+) -> None:
+    """Xóa vĩnh viễn giao dịch thuộc về người dùng hiện tại (Hard Delete, UC-15)."""
+    transaction = get_transaction_by_id(db, current_user, transaction_id)
+    if transaction is None:
+        raise TransactionNotFoundError("Không tìm thấy giao dịch")
+
+    db.delete(transaction)
+    db.commit()

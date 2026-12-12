@@ -19,6 +19,7 @@ from app.services.transaction_service import (
     TransactionCategoryTypeMismatchError,
     TransactionNotFoundError,
     create_transaction,
+    delete_transaction,
     get_transaction_by_id,
     get_transactions,
     update_transaction,
@@ -130,3 +131,24 @@ def update_user_transaction(
             detail=str(exc),
         ) from exc
     return TransactionResponse.model_validate(transaction)
+
+
+@router.delete(
+    "/{transaction_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa giao dịch thu/chi (UC-15)",
+)
+def delete_user_transaction(
+    transaction_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Xóa vĩnh viễn giao dịch thuộc về người dùng đang đăng nhập."""
+    try:
+        delete_transaction(db, current_user, transaction_id)
+    except TransactionNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    return None
