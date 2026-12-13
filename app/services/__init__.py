@@ -1,4 +1,10 @@
-from app.services.auth_service import change_password, login_user, register_user
+from app.services.auth_service import (
+    change_password,
+    login_user,
+    logout_user,
+    refresh_user_token,
+    register_user,
+)
 from app.services.category_service import (
     CategoryAlreadyExistsError,
     CategoryInUseError,
@@ -33,6 +39,8 @@ from app.services.user_service import UsernameAlreadyExistsError, update_usernam
 __all__ = [
     "register_user",
     "login_user",
+    "refresh_user_token",
+    "logout_user",
     "change_password",
     "update_username",
     "UsernameAlreadyExistsError",

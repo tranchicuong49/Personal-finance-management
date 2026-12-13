@@ -1,5 +1,7 @@
-"""Mã hóa mật khẩu và xử lý JWT Access Token."""
+"""Mã hóa mật khẩu, xử lý JWT Access Token và Refresh Token."""
 
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -53,3 +55,22 @@ def decode_access_token(token: str) -> dict[str, Any]:
     if "sub" not in payload:
         raise ValueError("Token thiếu thông tin định danh người dùng")
     return payload
+
+
+def generate_refresh_token() -> str:
+    """Tạo refresh token ngẫu nhiên, đủ mạnh về mặt mật mã."""
+    return secrets.token_urlsafe(64)
+
+
+def hash_refresh_token(token: str) -> str:
+    """Băm refresh token bằng SHA-256 để lưu vào database.
+
+    Token là chuỗi ngẫu nhiên dài nên SHA-256 là đủ an toàn và cho phép tra cứu nhanh;
+    mật khẩu người dùng thì vẫn phải dùng Argon2.
+    """
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def get_refresh_token_expiry() -> datetime:
+    """Tính thời điểm hết hạn của refresh token mới."""
+    return datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)

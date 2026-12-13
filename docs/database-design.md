@@ -10,11 +10,12 @@ Tài liệu này tổng hợp toàn bộ thiết kế cơ sở dữ liệu thố
 
 ## 1. Danh sách bảng
 
-Trong phiên bản 1.0, cơ sở dữ liệu gồm **3 bảng** cốt lõi:
+Trong phiên bản 1.0, cơ sở dữ liệu gồm **4 bảng**:
 
 | Bảng | Nhiệm vụ |
 | :--- | :--- |
 | `users` | Lưu thông tin tài khoản người dùng |
+| `refresh_tokens` | Lưu bản băm Refresh Token phục vụ làm mới phiên và đăng xuất (UC-03) |
 | `categories` | Lưu danh mục thu, chi riêng của từng User |
 | `transactions` | Lưu các giao dịch thu, chi |
 
@@ -102,6 +103,21 @@ Lưu toàn bộ giao dịch thu và chi của người dùng.
 
 ---
 
+### 2.4. Bảng `refresh_tokens`
+
+Lưu bản băm của các Refresh Token đã cấp cho người dùng để hỗ trợ làm mới Access Token qua HttpOnly cookie và thu hồi phiên khi đăng xuất (`UC-03`) hoặc đổi mật khẩu (`UC-05`).
+
+| Column | Data Type | Constraint | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `PK`, `AUTO INCREMENT` | Mã bản ghi refresh token |
+| `user_id` | `INTEGER` | `FK`, `NOT NULL`, `INDEX` | Người dùng sở hữu (`ON DELETE CASCADE`) |
+| `token_hash` | `VARCHAR(64)` | `NOT NULL`, `UNIQUE` | Bản băm SHA-256 của refresh token |
+| `expires_at` | `TIMESTAMPTZ` | `NOT NULL` | Thời điểm hết hạn |
+| `revoked_at` | `TIMESTAMPTZ` | `NULL` | Thời điểm bị thu hồi (`NULL` nếu còn hiệu lực) |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Thời điểm cấp token |
+
+---
+
 ## 3. Tổng hợp tất cả khóa và ràng buộc
 
 | Bảng | Loại | Ràng buộc |
@@ -119,6 +135,9 @@ Lưu toàn bộ giao dịch thu và chi của người dùng.
 | `transactions` | `Composite FK` | `(category_id, user_id, type)` → `categories(id, user_id, type)` |
 | `transactions` | `CHECK` | `amount > 0` |
 | `transactions` | `CHECK` | `type IN ('income', 'expense')` |
+| `refresh_tokens` | `PK` | `id` |
+| `refresh_tokens` | `FK` | `user_id` → `users.id` (`ON DELETE CASCADE`) |
+| `refresh_tokens` | `UNIQUE` | `token_hash` |
 
 > Với các khóa ngoại liên quan đến danh mục, sử dụng **`ON DELETE RESTRICT`** để ngăn xóa danh mục đang có giao dịch tham chiếu.
 
@@ -132,6 +151,7 @@ Lưu toàn bộ giao dịch thu và chi của người dùng.
 erDiagram
     users ||--o{ categories : "sở hữu"
     users ||--o{ transactions : "thực hiện"
+    users ||--o{ refresh_tokens : "phiên đăng nhập"
     categories ||--o{ transactions : "phân loại (Composite FK)"
 
     users {
@@ -158,6 +178,15 @@ erDiagram
         VARCHAR type
         TEXT description
         DATE transaction_date
+        TIMESTAMPTZ created_at
+    }
+
+    refresh_tokens {
+        INTEGER id PK
+        INTEGER user_id FK
+        VARCHAR token_hash UK
+        TIMESTAMPTZ expires_at
+        TIMESTAMPTZ revoked_at
         TIMESTAMPTZ created_at
     }
 ```
@@ -193,7 +222,8 @@ flowchart LR
 
 | Nội dung | Quyết định |
 | :--- | :--- |
-| Số bảng | 3 (`users`, `categories`, `transactions`) |
+| Số bảng | 4 (`users`, `refresh_tokens`, `categories`, `transactions`) |
+| Cơ chế phiên & Logout | Access Token ngắn hạn + Refresh Token trong HttpOnly cookie (Rotation & Revoke) |
 | Danh mục | Mỗi User tự tạo |
 | Đăng nhập | `username` hoặc `email` |
 | Giao dịch | Bắt buộc có Category |
