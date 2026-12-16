@@ -1,24 +1,23 @@
 # Personal Finance Management System (PFMS)
 
-**Hệ thống quản lý thu chi cá nhân**
+**Hệ thống quản lý thu chi cá nhân (Fullstack FastAPI + React TypeScript)**
 
 ---
 
 ## 1. Giới thiệu & Ý tưởng chính
 
-**Personal Finance Management System (PFMS)** là hệ thống Backend cho phép người dùng quản lý tình hình tài chính cá nhân thông qua việc ghi nhận các khoản thu nhập và chi tiêu hằng ngày.
+**Personal Finance Management System (PFMS)** là ứng dụng web quản lý tài chính cá nhân cho phép người dùng ghi nhận, phân loại, tìm kiếm và thống kê trực quan các khoản thu nhập và chi tiêu hằng ngày.
 
-Thay vì ghi chép thủ công rời rạc, người dùng có thể lưu trữ, phân loại, tra cứu và thống kê các giao dịch tài chính của mình một cách tập trung, minh bạch và chính xác trên hệ thống.
+Thay vì ghi chép thủ công rời rạc, người dùng có thể theo dõi dòng tiền, cơ cấu chi tiêu theo danh mục và biến động tài chính theo từng tháng trên giao diện web hiện đại.
 
 ---
 
 ## 2. Mục tiêu của dự án
 
-- Xây dựng **RESTful API** phục vụ bài toán quản lý tài chính cá nhân.
-- Quản lý thông tin người dùng và xác thực tài khoản an toàn bằng **JWT Access Token** kết hợp **Refresh Token (HttpOnly Cookie)**.
-- Lưu trữ dữ liệu tài chính bền vững bằng hệ quản trị cơ sở dữ liệu **PostgreSQL**.
-- Hỗ trợ quản lý đầy đủ các khoản thu nhập, chi tiêu và danh mục giao dịch.
-- Cung cấp các API thống kê giúp người dùng theo dõi tình hình tài chính theo thời gian và danh mục.
+- Xây dựng **RESTful API** chuẩn mực với **FastAPI** và **PostgreSQL**.
+- Quản lý tài khoản và phiên đăng nhập an toàn cho Web SPA bằng **JWT Access Token** (trong bộ nhớ) kết hợp **Refresh Token (HttpOnly Cookie)**.
+- Xây dựng giao diện **Frontend Web (React + TypeScript + Tailwind CSS)** trực quan, sáng sủa, bao phủ trọn vẹn 23 Use Cases.
+- Hỗ trợ thống kê tổng thu, tổng chi, số dư và biểu đồ phân bổ thu/chi theo danh mục.
 
 ---
 
@@ -26,7 +25,7 @@ Thay vì ghi chép thủ công rời rạc, người dùng có thể lưu trữ,
 
 - Cá nhân muốn theo dõi thu nhập và chi tiêu hằng ngày.
 - Người dùng muốn phân loại các khoản thu/chi theo từng danh mục cụ thể (ăn uống, đi lại, lương, thưởng,...).
-- Người dùng muốn xem tổng quan tình hình tài chính theo ngày, tháng hoặc khoảng thời gian tùy chọn.
+- Người dùng muốn xem báo cáo tổng quan và biểu đồ tài chính theo tháng hoặc toàn thời gian.
 
 ---
 
@@ -36,23 +35,20 @@ Hệ thống được thiết kế theo 5 nhóm chức năng cốt lõi (23 Use 
 
 | STT | Nhóm chức năng | Mô tả chi tiết |
 | :-: | :--- | :--- |
-| 1 | **Authentication** | Đăng ký, đăng nhập, xác thực JWT, làm mới phiên qua HttpOnly cookie, đăng xuất và đổi mật khẩu |
+| 1 | **Authentication** | Đăng ký, đăng nhập, xác thực JWT, tự động làm mới phiên qua HttpOnly cookie, đăng xuất và đổi mật khẩu |
 | 2 | **User Management** | Xem và cập nhật thông tin hồ sơ tài khoản cá nhân |
 | 3 | **Category Management** | Tạo, xem danh sách, xem chi tiết, sửa, xóa danh mục thu nhập và chi tiêu |
 | 4 | **Transaction Management** | Ghi nhận, xem chi tiết, chỉnh sửa, xóa, phân trang và lọc giao dịch |
-| 5 | **Statistics** | Thống kê tổng thu, tổng chi, số dư, báo cáo theo tháng và tỷ trọng theo danh mục |
+| 5 | **Statistics** | Thống kê tổng thu, tổng chi, số dư, báo cáo theo tháng và biểu đồ tỷ trọng theo danh mục |
 
 ---
 
 ## 5. Công nghệ sử dụng
 
-- **Ngôn ngữ & Framework:** Python, FastAPI, Uvicorn
-- **Cơ sở dữ liệu:** PostgreSQL (`psycopg`)
-- **ORM & Migration:** SQLAlchemy, Alembic
-- **Bảo mật & Xác thực:** `pwdlib` (Argon2), PyJWT (JWT Access Token + Refresh Token)
-- **Kiểm tra dữ liệu & Cấu hình:** Pydantic, Pydantic Settings
+- **Backend:** Python, FastAPI, Uvicorn, SQLAlchemy, Alembic, PostgreSQL (`psycopg`), Pydantic, Pydantic Settings, `pwdlib` (Argon2), PyJWT
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, Axios, Recharts, Lucide Icons
 - **Kiểm thử (Testing):** Pytest, HTTPX
-- **Công cụ phát triển:** PyCharm, uv, Git, GitHub
+- **Công cụ phát triển:** PyCharm, uv, Node.js / npm, Git, GitHub
 
 ---
 
@@ -61,78 +57,44 @@ Hệ thống được thiết kế theo 5 nhóm chức năng cốt lõi (23 Use 
 ```text
 personal-finance-management/
 │
-├── app/                         # Mã nguồn chính của ứng dụng
-│   ├── __init__.py
-│   ├── main.py                  # Điểm khởi chạy FastAPI, cấu hình CORS và đăng ký routers
-│   │
-│   ├── core/                    # Cấu hình và thành phần bảo mật dùng chung
-│   │   ├── __init__.py
-│   │   ├── config.py            # Đọc cấu hình ứng dụng từ biến môi trường (.env)
-│   │   └── security.py          # Hash mật khẩu (Argon2), xử lý JWT và Refresh Token
-│   │
-│   ├── db/                      # Kết nối và làm việc với database
-│   │   ├── __init__.py
-│   │   ├── base.py              # Lớp Base dùng chung cho SQLAlchemy models & Alembic
-│   │   └── session.py           # Tạo engine, SessionLocal và dependency get_db
-│   │
-│   ├── models/                  # SQLAlchemy models – ánh xạ các bảng DB
-│   │   ├── __init__.py
-│   │   ├── user.py              # Bảng users
-│   │   ├── refresh_token.py     # Bảng refresh_tokens
-│   │   ├── category.py          # Bảng categories
-│   │   └── transaction.py       # Bảng transactions
-│   │
-│   ├── schemas/                 # Pydantic schemas – định dạng & kiểm tra request/response
-│   │   ├── __init__.py
-│   │   ├── user.py              # Dữ liệu đăng ký, đăng nhập, hồ sơ và đổi mật khẩu
-│   │   ├── category.py          # Dữ liệu tạo, cập nhật, trả về category
-│   │   ├── transaction.py       # Dữ liệu tạo, cập nhật, phân trang transaction
-│   │   └── statistics.py        # Dữ liệu phản hồi thống kê thu chi
-│   │
-│   ├── routers/                 # Các nhóm API endpoint
-│   │   ├── __init__.py
-│   │   ├── auth.py              # Đăng ký, đăng nhập, refresh, đăng xuất, đổi mật khẩu
-│   │   ├── users.py             # Xem và cập nhật hồ sơ cá nhân (/users/me)
-│   │   ├── categories.py        # CRUD danh mục (/categories)
-│   │   ├── transactions.py      # CRUD, phân trang và lọc giao dịch (/transactions)
-│   │   └── statistics.py        # API thống kê tài chính (/statistics)
-│   │
-│   ├── services/                # Xử lý nghiệp vụ, tách biệt khỏi router
-│   │   ├── __init__.py
-│   │   ├── auth_service.py        # Logic nghiệp vụ xác thực & phiên đăng nhập
-│   │   ├── user_service.py        # Logic cập nhật hồ sơ người dùng
-│   │   ├── category_service.py    # Logic nghiệp vụ danh mục
-│   │   ├── transaction_service.py # Logic nghiệp vụ giao dịch
-│   │   └── statistics_service.py  # Logic tính toán thống kê tài chính
-│   │
-│   └── dependencies/            # Dependencies dùng chung cho API
-│       ├── __init__.py
-│       └── auth.py              # Giải mã JWT và lấy user hiện tại (get_current_user)
+├── backend/                     # Phần Backend (FastAPI + PostgreSQL)
+│   ├── app/
+│   │   ├── main.py              # Điểm khởi chạy FastAPI, CORS và đăng ký routers
+│   │   ├── core/                # Cấu hình (.env) và bảo mật (Argon2, JWT, Refresh Token)
+│   │   ├── db/                  # SQLAlchemy Base, Engine và SessionLocal
+│   │   ├── models/              # Bảng users, refresh_tokens, categories, transactions
+│   │   ├── schemas/             # Pydantic schemas kiểm tra request/response
+│   │   ├── routers/             # Các nhóm API: auth, users, categories, transactions, statistics
+│   │   ├── services/            # Tầng xử lý nghiệp vụ tách biệt khỏi router
+│   │   └── dependencies/        # Dependency xác thực JWT (get_current_user)
+│   ├── migrations/              # Lịch sử migration cơ sở dữ liệu (Alembic)
+│   ├── tests/                   # Bộ kiểm thử tự động (Pytest + HTTPX)
+│   ├── .env.example             # Mẫu cấu hình biến môi trường Backend
+│   ├── alembic.ini              # Cấu hình Alembic
+│   ├── pyproject.toml           # Khai báo dependencies Python cho uv
+│   └── uv.lock
+│
+├── frontend/                    # Phần Frontend Web (React + TypeScript + Vite)
+│   ├── src/
+│   │   ├── components/          # AppLayout (Sidebar) và ProtectedRoute
+│   │   ├── contexts/            # AuthContext quản lý đăng nhập & khôi phục phiên F5
+│   │   ├── lib/                 # Axios client + Interceptor tự refresh token & hàm định dạng
+│   │   ├── pages/               # Login, Register, Dashboard, Transactions, Categories, Profile
+│   │   ├── types/               # TypeScript interfaces khớp với API Backend
+│   │   ├── App.tsx              # Cấu hình định tuyến React Router
+│   │   └── main.tsx             # Điểm khởi chạy ứng dụng React
+│   ├── .env.example             # Mẫu biến môi trường Frontend (VITE_API_URL)
+│   ├── index.html
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── vite.config.ts
 │
 ├── docs/                        # Tài liệu phân tích & thiết kế hệ thống
 │   ├── usecase-final.md         # Đặc tả 23 Use Case, sơ đồ và 22 Business Rules
 │   └── database-design.md       # Thiết kế chi tiết CSDL, ràng buộc và ERD
 │
-├── migrations/                  # Quản lý phiên bản cơ sở dữ liệu với Alembic
-│   ├── versions/                # Các file migration tạo bảng
-│   ├── env.py                   # Kết nối Alembic với config và Base.metadata
-│   └── script.py.mako
-│
-├── tests/                       # Bộ kiểm thử tự động (Pytest + HTTPX)
-│   ├── __init__.py
-│   ├── conftest.py              # Fixture DB in-memory và HTTPX ASGI client dùng chung
-│   ├── test_auth.py             # Kiểm thử xác thực, phiên cookie & hồ sơ cá nhân
-│   ├── test_categories.py       # Kiểm thử API danh mục & ràng buộc BR-05..BR-08, BR-22
-│   ├── test_transactions.py     # Kiểm thử API giao dịch, phân trang & bộ lọc
-│   └── test_statistics.py       # Kiểm thử các API thống kê tài chính
-│
-├── .env                         # Biến môi trường riêng (không đưa lên Git)
-├── .env.example                 # Mẫu các biến môi trường cần thiết
-├── .gitignore                   # Những file/thư mục Git không theo dõi
-├── alembic.ini                  # Cấu hình đường dẫn Alembic
-├── pyproject.toml               # Khai báo project, cấu hình pytest và dependencies cho uv
-├── uv.lock                      # Khóa phiên bản dependencies do uv quản lý
-└── README.md                    # Giới thiệu, cấu trúc, cách cài đặt và chạy dự án
+├── .gitignore
+└── README.md
 ```
 
 ---
@@ -140,37 +102,45 @@ personal-finance-management/
 ## 7. Hướng dẫn cài đặt và chạy dự án
 
 ### Yêu cầu môi trường
-- Python >= 3.11
+- Python >= 3.11 & `uv`
 - PostgreSQL
-- `uv` (trình quản lý gói và môi trường ảo Python)
+- Node.js >= 20 & `npm`
 
-### Các bước thực hiện
+### A. Chạy Backend (`http://localhost:8000`)
 
-1. **Cài đặt thư viện phụ thuộc (làm 1 lần):**
+1. **Di chuyển vào thư mục `backend` và cài thư viện (làm 1 lần):**
    ```bash
+   cd backend
    uv sync
    ```
 
 2. **Cấu hình biến môi trường (làm 1 lần):**
-   Tạo file `.env` từ file mẫu `.env.example` và điền thông tin kết nối PostgreSQL cũng như khóa bí mật JWT:
    ```bash
    cp .env.example .env
    ```
 
-3. **Khởi tạo và cập nhật bảng dữ liệu với Alembic (làm 1 lần):**
+3. **Khởi tạo bảng dữ liệu với Alembic (làm 1 lần):**
    ```bash
    uv run alembic upgrade head
    ```
 
-4. **Chạy server phát triển:**
+4. **Chạy server Backend:**
    ```bash
    uv run fastapi dev app/main.py
    ```
-   *(Hoặc chạy qua Uvicorn: `uv run uvicorn app.main:app --reload`)*
+   - Swagger UI: `http://localhost:8000/docs`
+   - Chạy bộ kiểm thử tự động: `uv run pytest -v`
 
-5. **Kiểm thử API:**
-   - Truy cập Swagger UI tại: `http://127.0.0.1:8000/docs`
-   - Chạy bộ kiểm thử tự động:
-     ```bash
-     uv run pytest -v
-     ```
+### B. Chạy Frontend (`http://localhost:5173`)
+
+1. **Mở terminal mới, vào thư mục `frontend` và cài thư viện (làm 1 lần):**
+   ```bash
+   cd frontend
+   npm install
+   ```
+
+2. **Chạy server phát triển Frontend:**
+   ```bash
+   npm run dev
+   ```
+   - Truy cập giao diện web tại: `http://localhost:5173`

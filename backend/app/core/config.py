@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     # Danh sách địa chỉ frontend được phép gọi API, ngăn cách bằng dấu phẩy
-    FRONTEND_ORIGINS: str = "http://localhost:5173"
+    FRONTEND_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     model_config = SettingsConfigDict(
         env_file=".env",
