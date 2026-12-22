@@ -1,6 +1,8 @@
-"""Kiểm thử nhóm Transaction Management (UC-11 -> UC-16)."""
+"""Kiểm thử nhóm Transaction Management (UC-11 -> UC-16, UC-37)."""
 
+import csv
 from decimal import Decimal
+import io
 
 
 def test_create_transaction_and_business_rules(client, make_user_and_headers):
@@ -256,3 +258,224 @@ def test_get_update_and_delete_transaction(client, make_user_and_headers):
     assert client.get(f"/transactions/{tx_id}", headers=headers_a).status_code == 404
     assert client.get("/transactions", headers=headers_a).json()["total"] == 0
     assert client.get(f"/categories/{cat_inc['id']}", headers=headers_a).status_code == 200
+
+
+def test_search_keyword_and_amount_range_filters(client, make_user_and_headers):
+    """UC-16 mở rộng: Tìm kiếm từ khóa không phân biệt hoa/thường (kể cả ký tự %, _) và lọc khoảng tiền."""
+    _, headers = make_user_and_headers("kw_user", "kw@example.com")
+
+    cat_food = client.post(
+        "/categories",
+        headers=headers,
+        json={"name": "Ăn uống", "type": "expense"},
+    ).json()
+
+    rows = [
+        ("45000.00", "Ăn sáng Phở Bò tái"),
+        ("120000.00", "Giảm giá 50% buffet trưa"),
+        ("350000.00", "Mua đồ gia_dụng siêu thị"),
+        ("80000.00", None),
+    ]
+    for amt, desc in rows:
+        resp = client.post(
+            "/transactions",
+            headers=headers,
+            json={
+                "category_id": cat_food["id"],
+                "amount": amt,
+                "type": "expense",
+                "description": desc,
+                "transaction_date": "2026-12-18",
+            },
+        )
+        assert resp.status_code == 201
+
+    # Tìm từ khóa tiếng Việt không phân biệt hoa/thường + có khoảng trắng hai đầu
+    kw_resp = client.get(
+        "/transactions",
+        headers=headers,
+        params={"keyword": "  ăn sáng phở  "},
+    )
+    assert kw_resp.status_code == 200
+    assert kw_resp.json()["total"] == 1
+    assert Decimal(kw_resp.json()["items"][0]["amount"]) == Decimal("45000.00")
+
+    # Ký tự đặc biệt SQL LIKE (% và _) được escape đúng nghĩa đen, không khớp tràn lan
+    pct_resp = client.get("/transactions", headers=headers, params={"keyword": "50%"})
+    assert pct_resp.status_code == 200
+    assert pct_resp.json()["total"] == 1
+    assert "50%" in pct_resp.json()["items"][0]["description"]
+
+    underscore_resp = client.get("/transactions", headers=headers, params={"keyword": "gia_dụng"})
+    assert underscore_resp.status_code == 200
+    assert underscore_resp.json()["total"] == 1
+
+    # Lọc khoảng tiền min_amount .. max_amount
+    range_resp = client.get(
+        "/transactions",
+        headers=headers,
+        params={"min_amount": "50000", "max_amount": "200000"},
+    )
+    assert range_resp.status_code == 200
+    assert range_resp.json()["total"] == 2
+
+    # min_amount > max_amount -> 400
+    bad_amt = client.get(
+        "/transactions",
+        headers=headers,
+        params={"min_amount": "300000", "max_amount": "100000"},
+    )
+    assert bad_amt.status_code == 400
+
+
+def test_export_transactions_csv_uc37(client, make_user_and_headers):
+    """UC-37 (BR-01, BR-02, BR-14): Xuất CSV chuẩn UTF-8 BOM, không giới hạn trang, cô lập user và chống CSV Injection."""
+    # Guest chưa đăng nhập -> 401
+    assert client.get("/transactions/export").status_code == 401
+
+    _, headers_a = make_user_and_headers("export_a", "exporta@example.com")
+    _, headers_b = make_user_and_headers("export_b", "exportb@example.com")
+
+    # Xuất khi chưa có giao dịch nào -> 200 OK, chỉ gồm dòng tiêu đề CSV + UTF-8 BOM
+    empty_export = client.get("/transactions/export", headers=headers_a)
+    assert empty_export.status_code == 200
+    assert empty_export.content.startswith(b"\xef\xbb\xbf")
+    assert "text/csv" in empty_export.headers["content-type"]
+    assert "attachment; filename=" in empty_export.headers["content-disposition"]
+    empty_rows = list(csv.reader(io.StringIO(empty_export.content.decode("utf-8-sig"))))
+    assert empty_rows == [
+        [
+            "id",
+            "transaction_date",
+            "type",
+            "category_id",
+            "category_name",
+            "amount",
+            "description",
+            "created_at",
+        ]
+    ]
+
+    cat_food = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Ăn uống", "type": "expense"},
+    ).json()
+    cat_salary = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Lương thưởng", "type": "income"},
+    ).json()
+    cat_b = client.post(
+        "/categories",
+        headers=headers_b,
+        json={"name": "Bí mật User B", "type": "expense"},
+    ).json()
+
+    # Tạo 25 giao dịch cho User A (vượt page_size mặc định 20 để chắc chắn export không bị cắt trang)
+    for day in range(1, 25):
+        r = client.post(
+            "/transactions",
+            headers=headers_a,
+            json={
+                "category_id": cat_food["id"],
+                "amount": f"{day * 10000:.2f}",
+                "type": "expense",
+                "description": f"Bữa trưa ngày {day}",
+                "transaction_date": f"2026-12-{day:02d}",
+            },
+        )
+        assert r.status_code == 201
+
+    # Thêm 1 giao dịch thu nhập có chuỗi bắt đầu bằng '=' để kiểm thử chống Excel Formula Injection
+    r_inc = client.post(
+        "/transactions",
+        headers=headers_a,
+        json={
+            "category_id": cat_salary["id"],
+            "amount": "20000000.00",
+            "type": "income",
+            "description": "=SUM(A1:A10)",
+            "transaction_date": "2026-12-25",
+        },
+    )
+    assert r_inc.status_code == 201
+
+    # Tạo giao dịch của User B (không được phép lọt sang file CSV của User A)
+    client.post(
+        "/transactions",
+        headers=headers_b,
+        json={
+            "category_id": cat_b["id"],
+            "amount": "888888.00",
+            "type": "expense",
+            "description": "Giao dịch riêng của B",
+            "transaction_date": "2026-12-15",
+        },
+    )
+
+    # 1. Xuất toàn bộ giao dịch của User A theo thứ tự asc
+    all_resp = client.get(
+        "/transactions/export",
+        headers=headers_a,
+        params={"order": "asc"},
+    )
+    assert all_resp.status_code == 200
+    assert all_resp.content.startswith(b"\xef\xbb\xbf")
+    parsed_all = list(csv.DictReader(io.StringIO(all_resp.content.decode("utf-8-sig"))))
+    assert len(parsed_all) == 25
+    assert parsed_all[0]["transaction_date"] == "2026-12-01"
+    assert parsed_all[0]["category_name"] == "Ăn uống"
+    assert parsed_all[0]["amount"] == "10000.00"
+    assert parsed_all[-1]["transaction_date"] == "2026-12-25"
+    assert parsed_all[-1]["type"] == "income"
+    assert parsed_all[-1]["category_name"] == "Lương thưởng"
+    # Chuỗi nguy hiểm '=SUM(A1:A10)' phải được escape dấu nháy đơn ở đầu
+    assert parsed_all[-1]["description"] == "'=SUM(A1:A10)"
+
+    # 2. Xuất có áp dụng bộ lọc kết hợp (khoảng ngày + loại + khoảng tiền + keyword)
+    filtered_resp = client.get(
+        "/transactions/export",
+        headers=headers_a,
+        params={
+            "date_from": "2026-12-10",
+            "date_to": "2026-12-20",
+            "type": "expense",
+            "min_amount": "120000",
+            "max_amount": "150000",
+            "keyword": "Bữa trưa",
+        },
+    )
+    assert filtered_resp.status_code == 200
+    assert (
+        'filename="transactions_2026-12-10_to_2026-12-20.csv"'
+        in filtered_resp.headers["content-disposition"]
+    )
+    parsed_filtered = list(
+        csv.DictReader(io.StringIO(filtered_resp.content.decode("utf-8-sig")))
+    )
+    # Các ngày 12, 13, 14, 15 tương ứng 120k, 130k, 140k, 150k (sắp xếp mặc định desc)
+    assert [row["amount"] for row in parsed_filtered] == [
+        "150000.00",
+        "140000.00",
+        "130000.00",
+        "120000.00",
+    ]
+
+    # 3. Kiểm tra lỗi khoảng lọc không hợp lệ trên endpoint export -> 400
+    assert (
+        client.get(
+            "/transactions/export",
+            headers=headers_a,
+            params={"date_from": "2026-12-25", "date_to": "2026-12-01"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/transactions/export",
+            headers=headers_a,
+            params={"min_amount": "500000", "max_amount": "100000"},
+        ).status_code
+        == 400
+    )

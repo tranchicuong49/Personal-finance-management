@@ -1,16 +1,32 @@
 """Xử lý nghiệp vụ quản lý giao dịch thu chi."""
 
+import csv
 from datetime import date
-from typing import Literal
+from decimal import Decimal
+import io
+from typing import Any, Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.transaction import TransactionCreate, TransactionUpdate
 from app.services.category_service import get_category_by_id
+
+CSV_DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+CSV_EXPORT_HEADERS = [
+    "id",
+    "transaction_date",
+    "type",
+    "category_id",
+    "category_name",
+    "amount",
+    "description",
+    "created_at",
+]
 
 
 class TransactionNotFoundError(Exception):
@@ -64,6 +80,66 @@ def create_transaction(
     return transaction
 
 
+def _escape_like_pattern(raw_keyword: str) -> str:
+    """Escape các ký tự đại diện SQL LIKE (\\, %, _) để tìm kiếm chuỗi nguyên bản."""
+    return (
+        raw_keyword.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+def _build_transaction_conditions(
+    current_user: User,
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tx_type: Literal["income", "expense"] | None = None,
+    category_id: int | None = None,
+    min_amount: Decimal | None = None,
+    max_amount: Decimal | None = None,
+    keyword: str | None = None,
+) -> list[Any]:
+    """Xây dựng danh sách điều kiện lọc giao dịch dùng chung cho danh sách và xuất CSV."""
+    conditions: list[Any] = [Transaction.user_id == current_user.id]
+    if date_from is not None:
+        conditions.append(Transaction.transaction_date >= date_from)
+    if date_to is not None:
+        conditions.append(Transaction.transaction_date <= date_to)
+    if tx_type is not None:
+        conditions.append(Transaction.type == tx_type)
+    if category_id is not None:
+        conditions.append(Transaction.category_id == category_id)
+    if min_amount is not None:
+        conditions.append(Transaction.amount >= min_amount)
+    if max_amount is not None:
+        conditions.append(Transaction.amount <= max_amount)
+    if keyword is not None:
+        cleaned_keyword = keyword.strip()
+        if cleaned_keyword:
+            escaped = _escape_like_pattern(cleaned_keyword)
+            conditions.append(
+                Transaction.description.ilike(f"%{escaped}%", escape="\\")
+            )
+    return conditions
+
+
+def _build_transaction_order(order: Literal["asc", "desc"]) -> tuple[Any, Any]:
+    """Tạo mệnh đề sắp xếp giao dịch ổn định theo ngày và id."""
+    if order == "asc":
+        return (Transaction.transaction_date.asc(), Transaction.id.asc())
+    return (Transaction.transaction_date.desc(), Transaction.id.desc())
+
+
+def _sanitize_csv_text(value: str | None) -> str:
+    """Chống CSV Formula Injection khi mở trên Excel bằng cách thêm dấu nháy đơn đầu chuỗi nguy hiểm."""
+    if not value:
+        return ""
+    if value.startswith(CSV_DANGEROUS_PREFIXES):
+        return f"'{value}"
+    return value
+
+
 def get_transactions(
     db: Session,
     current_user: User,
@@ -75,17 +151,21 @@ def get_transactions(
     date_to: date | None = None,
     tx_type: Literal["income", "expense"] | None = None,
     category_id: int | None = None,
+    min_amount: Decimal | None = None,
+    max_amount: Decimal | None = None,
+    keyword: str | None = None,
 ) -> tuple[list[Transaction], int]:
-    """Lấy và lọc danh sách giao dịch có phân trang của người dùng hiện tại (UC-12 / UC-16)."""
-    conditions = [Transaction.user_id == current_user.id]
-    if date_from is not None:
-        conditions.append(Transaction.transaction_date >= date_from)
-    if date_to is not None:
-        conditions.append(Transaction.transaction_date <= date_to)
-    if tx_type is not None:
-        conditions.append(Transaction.type == tx_type)
-    if category_id is not None:
-        conditions.append(Transaction.category_id == category_id)
+    """Lấy, tìm kiếm và lọc danh sách giao dịch có phân trang của người dùng hiện tại (UC-12 / UC-16)."""
+    conditions = _build_transaction_conditions(
+        current_user,
+        date_from=date_from,
+        date_to=date_to,
+        tx_type=tx_type,
+        category_id=category_id,
+        min_amount=min_amount,
+        max_amount=max_amount,
+        keyword=keyword,
+    )
 
     count_stmt = (
         select(func.count())
@@ -94,11 +174,7 @@ def get_transactions(
     )
     total = db.scalar(count_stmt) or 0
 
-    if order == "asc":
-        order_clauses = (Transaction.transaction_date.asc(), Transaction.id.asc())
-    else:
-        order_clauses = (Transaction.transaction_date.desc(), Transaction.id.desc())
-
+    order_clauses = _build_transaction_order(order)
     list_stmt = (
         select(Transaction)
         .where(*conditions)
@@ -108,6 +184,65 @@ def get_transactions(
     )
     items = list(db.scalars(list_stmt).all())
     return items, total
+
+
+def export_transactions_csv(
+    db: Session,
+    current_user: User,
+    *,
+    order: Literal["asc", "desc"] = "desc",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tx_type: Literal["income", "expense"] | None = None,
+    category_id: int | None = None,
+    min_amount: Decimal | None = None,
+    max_amount: Decimal | None = None,
+    keyword: str | None = None,
+) -> str:
+    """Xuất toàn bộ giao dịch thỏa điều kiện lọc của người dùng hiện tại ra chuỗi CSV (UC-37)."""
+    conditions = _build_transaction_conditions(
+        current_user,
+        date_from=date_from,
+        date_to=date_to,
+        tx_type=tx_type,
+        category_id=category_id,
+        min_amount=min_amount,
+        max_amount=max_amount,
+        keyword=keyword,
+    )
+    order_clauses = _build_transaction_order(order)
+
+    stmt = (
+        select(Transaction, Category.name)
+        .join(
+            Category,
+            (Category.id == Transaction.category_id)
+            & (Category.user_id == Transaction.user_id),
+        )
+        .where(*conditions)
+        .order_by(*order_clauses)
+    )
+    rows = db.execute(stmt).all()
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow(CSV_EXPORT_HEADERS)
+
+    for tx, category_name in rows:
+        writer.writerow(
+            [
+                tx.id,
+                tx.transaction_date.isoformat(),
+                tx.type,
+                tx.category_id,
+                _sanitize_csv_text(category_name),
+                f"{tx.amount:.2f}",
+                _sanitize_csv_text(tx.description),
+                tx.created_at.isoformat(),
+            ]
+        )
+
+    return buffer.getvalue()
 
 
 def get_transaction_by_id(

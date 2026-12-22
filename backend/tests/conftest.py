@@ -77,6 +77,12 @@ def db_session() -> Generator[Session, None, None]:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
+            # Hỗ trợ lower() Unicode tiếng Việt trên SQLite tương đương PostgreSQL ILIKE
+            dbapi_connection.create_function(
+                "lower",
+                1,
+                lambda val: val.lower() if isinstance(val, str) else val,
+            )
     else:
         engine = create_engine(test_db_url)
 
