@@ -21,6 +21,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.category import Category
     from app.models.user import User
+    from app.models.wallet import Wallet
 
 
 class Transaction(Base):
@@ -36,6 +37,12 @@ class Transaction(Base):
             name="fk_transactions_category_user_type",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["wallet_id", "user_id"],
+            ["wallets.id", "wallets.user_id"],
+            name="fk_transactions_wallet_user",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -45,6 +52,7 @@ class Transaction(Base):
         nullable=False,
     )
     category_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    wallet_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
     type: Mapped[str] = mapped_column(String(10), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -57,3 +65,4 @@ class Transaction(Base):
 
     user: Mapped["User"] = relationship("User")
     category: Mapped["Category"] = relationship("Category", overlaps="user")
+    wallet: Mapped["Wallet | None"] = relationship("Wallet", overlaps="user,category")

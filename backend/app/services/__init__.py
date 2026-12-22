@@ -29,6 +29,7 @@ from app.services.transaction_service import (
     TransactionCategoryNotFoundError,
     TransactionCategoryTypeMismatchError,
     TransactionNotFoundError,
+    TransactionWalletNotFoundError,
     create_transaction,
     delete_transaction,
     export_transactions_csv,
@@ -37,7 +38,12 @@ from app.services.transaction_service import (
     update_transaction,
 )
 from app.services.user_service import UsernameAlreadyExistsError, update_username
-from app.services.wallet_service import WalletAlreadyExistsError, create_wallet
+from app.services.wallet_service import (
+    WalletAlreadyExistsError,
+    create_wallet,
+    get_wallet_by_id,
+    get_wallets,
+)
 
 __all__ = [
     "register_user",
@@ -65,6 +71,7 @@ __all__ = [
     "TransactionNotFoundError",
     "TransactionCategoryNotFoundError",
     "TransactionCategoryTypeMismatchError",
+    "TransactionWalletNotFoundError",
     "get_total_by_type",
     "get_total_income",
     "get_total_expense",
@@ -74,4 +81,6 @@ __all__ = [
     "get_cashflow_trend",
     "WalletAlreadyExistsError",
     "create_wallet",
+    "get_wallets",
+    "get_wallet_by_id",
 ]

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.models.wallet import Wallet
 from app.schemas.transaction import TransactionCreate, TransactionUpdate
 from app.services.category_service import get_category_by_id
 
@@ -41,6 +42,26 @@ class TransactionCategoryTypeMismatchError(Exception):
     """Ngoại lệ phát sinh khi loại giao dịch không khớp với loại danh mục (BR-11)."""
 
 
+class TransactionWalletNotFoundError(Exception):
+    """Ngoại lệ phát sinh khi ví được chọn không tồn tại hoặc không thuộc về user (BR-11)."""
+
+
+def _verify_user_wallet(
+    db: Session,
+    current_user: User,
+    wallet_id: int | None,
+) -> None:
+    """Kiểm tra ví tồn tại và thuộc quyền sở hữu của user hiện tại (BR-11)."""
+    if wallet_id is None:
+        return
+    stmt = select(Wallet.id).where(
+        Wallet.id == wallet_id,
+        Wallet.user_id == current_user.id,
+    )
+    if db.scalar(stmt) is None:
+        raise TransactionWalletNotFoundError("Không tìm thấy ví")
+
+
 def create_transaction(
     db: Session,
     current_user: User,
@@ -56,9 +77,12 @@ def create_transaction(
             "Loại giao dịch không khớp với loại danh mục"
         )
 
+    _verify_user_wallet(db, current_user, data.wallet_id)
+
     transaction = Transaction(
         user_id=current_user.id,
         category_id=category.id,
+        wallet_id=data.wallet_id,
         amount=data.amount,
         type=data.type,
         description=data.description,
@@ -69,6 +93,8 @@ def create_transaction(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        if data.wallet_id is not None:
+            _verify_user_wallet(db, current_user, data.wallet_id)
         latest_category = get_category_by_id(db, current_user, data.category_id)
         if latest_category is not None and latest_category.type != data.type:
             raise TransactionCategoryTypeMismatchError(
@@ -96,6 +122,7 @@ def _build_transaction_conditions(
     date_to: date | None = None,
     tx_type: Literal["income", "expense"] | None = None,
     category_id: int | None = None,
+    wallet_id: int | None = None,
     min_amount: Decimal | None = None,
     max_amount: Decimal | None = None,
     keyword: str | None = None,
@@ -110,6 +137,8 @@ def _build_transaction_conditions(
         conditions.append(Transaction.type == tx_type)
     if category_id is not None:
         conditions.append(Transaction.category_id == category_id)
+    if wallet_id is not None:
+        conditions.append(Transaction.wallet_id == wallet_id)
     if min_amount is not None:
         conditions.append(Transaction.amount >= min_amount)
     if max_amount is not None:
@@ -151,6 +180,7 @@ def get_transactions(
     date_to: date | None = None,
     tx_type: Literal["income", "expense"] | None = None,
     category_id: int | None = None,
+    wallet_id: int | None = None,
     min_amount: Decimal | None = None,
     max_amount: Decimal | None = None,
     keyword: str | None = None,
@@ -162,6 +192,7 @@ def get_transactions(
         date_to=date_to,
         tx_type=tx_type,
         category_id=category_id,
+        wallet_id=wallet_id,
         min_amount=min_amount,
         max_amount=max_amount,
         keyword=keyword,
@@ -195,6 +226,7 @@ def export_transactions_csv(
     date_to: date | None = None,
     tx_type: Literal["income", "expense"] | None = None,
     category_id: int | None = None,
+    wallet_id: int | None = None,
     min_amount: Decimal | None = None,
     max_amount: Decimal | None = None,
     keyword: str | None = None,
@@ -206,6 +238,7 @@ def export_transactions_csv(
         date_to=date_to,
         tx_type=tx_type,
         category_id=category_id,
+        wallet_id=wallet_id,
         min_amount=min_amount,
         max_amount=max_amount,
         keyword=keyword,
@@ -282,6 +315,9 @@ def update_transaction(
                 "Loại giao dịch không khớp với loại danh mục"
             )
 
+    if "wallet_id" in updates:
+        _verify_user_wallet(db, current_user, updates["wallet_id"])
+
     for field_name, value in updates.items():
         setattr(transaction, field_name, value)
 
@@ -290,6 +326,8 @@ def update_transaction(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        if "wallet_id" in updates and updates["wallet_id"] is not None:
+            _verify_user_wallet(db, current_user, updates["wallet_id"])
         latest_category = get_category_by_id(db, current_user, new_category_id)
         if latest_category is not None and latest_category.type != new_type:
             raise TransactionCategoryTypeMismatchError(

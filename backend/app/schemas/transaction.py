@@ -19,6 +19,7 @@ class TransactionCreate(BaseModel):
     """Schema nhận dữ liệu tạo giao dịch thu/chi từ client."""
 
     category_id: int = Field(..., gt=0)
+    wallet_id: int | None = Field(default=None, gt=0)
     amount: Decimal = Field(
         ...,
         gt=Decimal("0"),
@@ -40,6 +41,7 @@ class TransactionUpdate(BaseModel):
     """Schema nhận dữ liệu cập nhật giao dịch thu/chi (tùy chọn từng trường, UC-14)."""
 
     category_id: int | None = Field(default=None, gt=0)
+    wallet_id: int | None = Field(default=None, gt=0)
     amount: Decimal | None = Field(
         default=None,
         gt=Decimal("0"),
@@ -73,6 +75,7 @@ class TransactionResponse(BaseModel):
 
     id: int
     category_id: int
+    wallet_id: int | None = None
     amount: Decimal
     type: Literal["income", "expense"]
     description: str | None

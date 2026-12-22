@@ -21,6 +21,7 @@ from app.services.transaction_service import (
     TransactionCategoryNotFoundError,
     TransactionCategoryTypeMismatchError,
     TransactionNotFoundError,
+    TransactionWalletNotFoundError,
     create_transaction,
     delete_transaction,
     export_transactions_csv,
@@ -65,6 +66,7 @@ def list_user_transactions(
     date_to: date | None = Query(default=None),
     type: Literal["income", "expense"] | None = Query(default=None),
     category_id: int | None = Query(default=None),
+    wallet_id: int | None = Query(default=None),
     min_amount: Decimal | None = Query(default=None, ge=Decimal("0")),
     max_amount: Decimal | None = Query(default=None, ge=Decimal("0")),
     keyword: str | None = Query(default=None, max_length=200),
@@ -84,6 +86,7 @@ def list_user_transactions(
         date_to=date_to,
         tx_type=type,
         category_id=category_id,
+        wallet_id=wallet_id,
         min_amount=min_amount,
         max_amount=max_amount,
         keyword=keyword,
@@ -108,6 +111,7 @@ def export_user_transactions_csv(
     date_to: date | None = Query(default=None),
     type: Literal["income", "expense"] | None = Query(default=None),
     category_id: int | None = Query(default=None),
+    wallet_id: int | None = Query(default=None),
     min_amount: Decimal | None = Query(default=None, ge=Decimal("0")),
     max_amount: Decimal | None = Query(default=None, ge=Decimal("0")),
     keyword: str | None = Query(default=None, max_length=200),
@@ -125,6 +129,7 @@ def export_user_transactions_csv(
         date_to=date_to,
         tx_type=type,
         category_id=category_id,
+        wallet_id=wallet_id,
         min_amount=min_amount,
         max_amount=max_amount,
         keyword=keyword,
@@ -184,7 +189,7 @@ def create_user_transaction(
     """Tạo giao dịch mới thuộc về người dùng đang đăng nhập."""
     try:
         transaction = create_transaction(db, current_user, data)
-    except TransactionCategoryNotFoundError as exc:
+    except (TransactionCategoryNotFoundError, TransactionWalletNotFoundError) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
@@ -212,7 +217,11 @@ def update_user_transaction(
     """Cập nhật một hoặc nhiều trường của giao dịch thuộc về người dùng đang đăng nhập."""
     try:
         transaction = update_transaction(db, current_user, transaction_id, data)
-    except (TransactionNotFoundError, TransactionCategoryNotFoundError) as exc:
+    except (
+        TransactionNotFoundError,
+        TransactionCategoryNotFoundError,
+        TransactionWalletNotFoundError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),

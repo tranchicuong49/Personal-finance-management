@@ -1,4 +1,4 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho Wallet (UC-24)."""
+"""Định nghĩa dữ liệu tạo mới và phản hồi cho Wallet (UC-24, UC-25)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -67,3 +67,10 @@ class WalletResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class WalletListResponse(BaseModel):
+    """Schema phản hồi danh sách ví kèm tổng số dư ròng các ví đang hoạt động (UC-25)."""
+
+    total_balance: Decimal
+    items: list[WalletResponse]
