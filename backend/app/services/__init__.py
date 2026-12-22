@@ -18,6 +18,7 @@ from app.services.category_service import (
 )
 from app.services.statistics_service import (
     get_balance,
+    get_cashflow_trend,
     get_category_statistics,
     get_monthly_statistics,
     get_total_by_type,
@@ -69,4 +70,5 @@ __all__ = [
     "get_balance",
     "get_monthly_statistics",
     "get_category_statistics",
+    "get_cashflow_trend",
 ]

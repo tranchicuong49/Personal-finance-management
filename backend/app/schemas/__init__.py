@@ -1,9 +1,12 @@
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
 from app.schemas.statistics import (
     BalanceResponse,
+    CashflowTrendPoint,
+    CashflowTrendResponse,
     CategoryStatisticItem,
     CategoryStatisticsResponse,
     MonthlyStatisticsResponse,
+    PeriodComparison,
     TotalExpenseResponse,
     TotalIncomeResponse,
 )
@@ -46,4 +49,7 @@ __all__ = [
     "MonthlyStatisticsResponse",
     "CategoryStatisticItem",
     "CategoryStatisticsResponse",
+    "CashflowTrendPoint",
+    "PeriodComparison",
+    "CashflowTrendResponse",
 ]

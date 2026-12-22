@@ -1,4 +1,4 @@
-"""API thống kê tài chính cá nhân của người dùng (UC-17 -> UC-21)."""
+"""API thống kê tài chính cá nhân của người dùng (UC-17 -> UC-21, UC-38)."""
 
 from datetime import date
 from typing import Literal
@@ -11,6 +11,7 @@ from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.statistics import (
     BalanceResponse,
+    CashflowTrendResponse,
     CategoryStatisticsResponse,
     MonthlyStatisticsResponse,
     TotalExpenseResponse,
@@ -18,6 +19,7 @@ from app.schemas.statistics import (
 )
 from app.services.statistics_service import (
     get_balance,
+    get_cashflow_trend,
     get_category_statistics,
     get_monthly_statistics,
     get_total_expense,
@@ -124,4 +126,32 @@ def read_category_statistics(
         tx_type=type,
         date_from=date_from,
         date_to=date_to,
+    )
+
+
+@router.get(
+    "/trend",
+    response_model=CashflowTrendResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Thống kê xu hướng dòng tiền và so sánh kỳ trước (UC-38)",
+)
+def read_cashflow_trend(
+    granularity: Literal["daily", "monthly"] = Query(default="daily"),
+    year: int = Query(..., ge=1900, le=2100),
+    month: int | None = Query(default=None, ge=1, le=12),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CashflowTrendResponse:
+    """Thống kê chuỗi thời gian thu - chi theo ngày trong tháng hoặc 12 tháng trong năm kèm so sánh kỳ trước."""
+    if granularity == "daily" and month is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cần cung cấp tham số month (1..12) khi granularity='daily'",
+        )
+    return get_cashflow_trend(
+        db,
+        current_user,
+        granularity=granularity,
+        year=year,
+        month=month,
     )

@@ -1,4 +1,4 @@
-"""Định nghĩa các schema phản hồi cho nhóm chức năng Thống kê tài chính (UC-17 -> UC-21)."""
+"""Định nghĩa các schema phản hồi cho nhóm chức năng Thống kê tài chính (UC-17 -> UC-21, UC-38)."""
 
 from decimal import Decimal
 from typing import Literal
@@ -51,3 +51,44 @@ class CategoryStatisticsResponse(BaseModel):
     type: Literal["income", "expense"]
     total: Decimal
     items: list[CategoryStatisticItem]
+
+
+class CashflowTrendPoint(BaseModel):
+    """Schema một điểm dữ liệu chuỗi thời gian thu - chi - số dư (UC-38)."""
+
+    period: str
+    total_income: Decimal
+    total_expense: Decimal
+    balance: Decimal
+
+
+class PeriodComparison(BaseModel):
+    """Schema đối chiếu biến động thu - chi - số dư so với kỳ liền trước (UC-38)."""
+
+    current_period: str
+    previous_period: str
+    current_income: Decimal
+    previous_income: Decimal
+    income_change_amount: Decimal
+    income_change_percentage: Decimal | None
+    current_expense: Decimal
+    previous_expense: Decimal
+    expense_change_amount: Decimal
+    expense_change_percentage: Decimal | None
+    current_balance: Decimal
+    previous_balance: Decimal
+    balance_change_amount: Decimal
+    balance_change_percentage: Decimal | None
+
+
+class CashflowTrendResponse(BaseModel):
+    """Schema phản hồi xu hướng dòng tiền theo ngày/tháng và so sánh kỳ trước (UC-38)."""
+
+    granularity: Literal["daily", "monthly"]
+    year: int
+    month: int | None
+    total_income: Decimal
+    total_expense: Decimal
+    balance: Decimal
+    comparison: PeriodComparison
+    items: list[CashflowTrendPoint]
