@@ -1,0 +1,69 @@
+"""Định nghĩa dữ liệu tạo mới và phản hồi cho Wallet (UC-24)."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+WalletType = Literal["cash", "bank", "ewallet", "credit", "other"]
+
+
+def _validate_wallet_name(value: str) -> str:
+    """Chuẩn hóa và kiểm tra tên ví (1–100 ký tự sau khi cắt khoảng trắng)."""
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Tên ví không được để trống")
+    if len(cleaned) > 100:
+        raise ValueError("Tên ví tối đa 100 ký tự")
+    return cleaned
+
+
+def _normalize_optional_str(value: str | None) -> str | None:
+    """Chuẩn hóa chuỗi tùy chọn (icon, color): cắt khoảng trắng, chuỗi rỗng thành None."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned if cleaned else None
+
+
+class WalletCreate(BaseModel):
+    """Schema nhận dữ liệu tạo ví mới từ client (UC-24)."""
+
+    name: str = Field(..., min_length=1, max_length=100)
+    type: WalletType
+    initial_balance: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=Decimal("0"),
+        lt=Decimal("10000000000000"),
+        max_digits=15,
+        decimal_places=2,
+    )
+    icon: str | None = Field(default=None, max_length=50)
+    color: str | None = Field(default=None, max_length=20)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return _validate_wallet_name(value)
+
+    @field_validator("icon", "color")
+    @classmethod
+    def normalize_optional_fields(cls, value: str | None) -> str | None:
+        return _normalize_optional_str(value)
+
+
+class WalletResponse(BaseModel):
+    """Schema phản hồi thông tin ví (không chứa user_id)."""
+
+    id: int
+    name: str
+    type: WalletType
+    initial_balance: Decimal
+    current_balance: Decimal
+    icon: str | None
+    color: str | None
+    is_archived: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

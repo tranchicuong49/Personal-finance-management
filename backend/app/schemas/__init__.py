@@ -26,6 +26,7 @@ from app.schemas.user import (
     UserResponse,
     UserUpdate,
 )
+from app.schemas.wallet import WalletCreate, WalletResponse, WalletType
 
 __all__ = [
     "UserCreate",
@@ -52,4 +53,7 @@ __all__ = [
     "CashflowTrendPoint",
     "PeriodComparison",
     "CashflowTrendResponse",
+    "WalletType",
+    "WalletCreate",
+    "WalletResponse",
 ]

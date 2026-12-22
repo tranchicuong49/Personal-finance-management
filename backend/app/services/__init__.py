@@ -37,6 +37,7 @@ from app.services.transaction_service import (
     update_transaction,
 )
 from app.services.user_service import UsernameAlreadyExistsError, update_username
+from app.services.wallet_service import WalletAlreadyExistsError, create_wallet
 
 __all__ = [
     "register_user",
@@ -71,4 +72,6 @@ __all__ = [
     "get_monthly_statistics",
     "get_category_statistics",
     "get_cashflow_trend",
+    "WalletAlreadyExistsError",
+    "create_wallet",
 ]

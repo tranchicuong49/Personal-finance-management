@@ -9,6 +9,7 @@ from app.routers.categories import router as categories_router
 from app.routers.statistics import router as statistics_router
 from app.routers.transactions import router as transactions_router
 from app.routers.users import router as users_router
+from app.routers.wallets import router as wallets_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -44,3 +45,4 @@ app.include_router(users_router)
 app.include_router(categories_router)
 app.include_router(transactions_router)
 app.include_router(statistics_router)
+app.include_router(wallets_router)
