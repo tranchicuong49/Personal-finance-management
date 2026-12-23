@@ -1,4 +1,4 @@
-"""API quản lý ví / nguồn tiền của người dùng (UC-24, UC-25)."""
+"""API quản lý ví / nguồn tiền của người dùng (UC-24, UC-25, UC-26)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -6,12 +6,18 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.wallet import WalletCreate, WalletListResponse, WalletResponse
+from app.schemas.wallet import (
+    WalletCreate,
+    WalletListResponse,
+    WalletResponse,
+    WalletUpdate,
+)
 from app.services.wallet_service import (
     WalletAlreadyExistsError,
     create_wallet,
     get_wallet_by_id,
     get_wallets,
+    update_wallet,
 )
 
 router = APIRouter(prefix="/wallets", tags=["Wallets"])
@@ -72,4 +78,33 @@ def create_user_wallet(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+    return WalletResponse.model_validate(wallet)
+
+
+@router.patch(
+    "/{wallet_id}",
+    response_model=WalletResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật thông tin ví (UC-26)",
+)
+def update_user_wallet(
+    wallet_id: int,
+    data: WalletUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WalletResponse:
+    """Cập nhật tên, loại, số dư đầu kỳ, icon/color hoặc trạng thái lưu trữ của ví."""
+    try:
+        wallet = update_wallet(db, current_user, wallet_id, data)
+    except WalletAlreadyExistsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    if wallet is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy ví",
+        )
     return WalletResponse.model_validate(wallet)

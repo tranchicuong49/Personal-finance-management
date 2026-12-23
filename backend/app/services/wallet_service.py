@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý ví / nguồn tiền của người dùng (UC-24, UC-25)."""
+"""Xử lý nghiệp vụ quản lý ví / nguồn tiền của người dùng (UC-24, UC-25, UC-26)."""
 
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.wallet import Wallet
-from app.schemas.wallet import WalletCreate, WalletListResponse, WalletResponse
+from app.schemas.wallet import (
+    WalletCreate,
+    WalletListResponse,
+    WalletResponse,
+    WalletUpdate,
+)
 
 TWO_PLACES = Decimal("0.01")
 ZERO_DECIMAL = Decimal("0.00")
@@ -153,6 +158,52 @@ def get_wallet_by_id(
     if wallet is None:
         return None
 
+    net_changes = _compute_wallet_net_changes(db, current_user.id, [wallet.id])
+    net_delta = net_changes.get(wallet.id, ZERO_DECIMAL)
+    wallet.current_balance = _quantize_decimal(
+        _quantize_decimal(wallet.initial_balance) + net_delta
+    )
+    return wallet
+
+
+def update_wallet(
+    db: Session,
+    current_user: User,
+    wallet_id: int,
+    data: WalletUpdate,
+) -> Wallet | None:
+    """Cập nhật thông tin ví thuộc về người dùng hiện tại kèm tính lại số dư thực tế (UC-26)."""
+    stmt = select(Wallet).where(
+        Wallet.id == wallet_id,
+        Wallet.user_id == current_user.id,
+    )
+    wallet = db.scalars(stmt).first()
+    if wallet is None:
+        return None
+
+    updates = data.model_dump(exclude_unset=True)
+    new_name = updates.get("name", wallet.name)
+
+    if new_name != wallet.name:
+        dup_stmt = select(Wallet.id).where(
+            Wallet.user_id == current_user.id,
+            Wallet.name == new_name,
+            Wallet.id != wallet.id,
+        )
+        if db.scalar(dup_stmt) is not None:
+            raise WalletAlreadyExistsError("Ví cùng tên đã tồn tại")
+
+    for field_name, value in updates.items():
+        setattr(wallet, field_name, value)
+
+    db.add(wallet)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise WalletAlreadyExistsError("Ví cùng tên đã tồn tại") from exc
+
+    db.refresh(wallet)
     net_changes = _compute_wallet_net_changes(db, current_user.id, [wallet.id])
     net_delta = net_changes.get(wallet.id, ZERO_DECIMAL)
     wallet.current_balance = _quantize_decimal(

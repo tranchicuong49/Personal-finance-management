@@ -43,6 +43,7 @@ from app.services.wallet_service import (
     create_wallet,
     get_wallet_by_id,
     get_wallets,
+    update_wallet,
 )
 
 __all__ = [
@@ -83,4 +84,5 @@ __all__ = [
     "create_wallet",
     "get_wallets",
     "get_wallet_by_id",
+    "update_wallet",
 ]

@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Wallet Management - UC-24 & UC-25."""
+"""Kiểm thử nhóm Wallet Management - UC-24, UC-25 & UC-26."""
 
 from decimal import Decimal
 
@@ -254,3 +254,143 @@ def test_get_wallets_dynamic_balance_and_archived_uc25(
     assert client.delete(f"/transactions/{created_tx_ids[2]}", headers=headers_a).status_code == 204
     detail_credit = client.get(f"/wallets/{w_credit['id']}", headers=headers_a)
     assert Decimal(detail_credit.json()["current_balance"]) == Decimal("0.00")
+
+
+def test_update_wallet_uc26(client, make_user_and_headers):
+    """UC-26 (BR-01, BR-21, BR-24, BR-25): Cập nhật từng phần ví, tính lại số dư động, lưu trữ ví và kiểm tra lỗi."""
+    _, headers_a = make_user_and_headers("updw_a", "updwa@example.com")
+    _, headers_b = make_user_and_headers("updw_b", "updwb@example.com")
+
+    w1 = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={
+            "name": "Ví Tiền mặt",
+            "type": "cash",
+            "initial_balance": "1000000.00",
+            "icon": "wallet",
+            "color": "#10b981",
+        },
+    ).json()
+    w2 = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "MoMo", "type": "ewallet", "initial_balance": "500000.00"},
+    ).json()
+    w_b = client.post(
+        "/wallets",
+        headers=headers_b,
+        json={"name": "ZaloPay B", "type": "ewallet", "initial_balance": "300000.00"},
+    ).json()
+
+    # Guest chưa xác thực -> 401
+    assert client.patch(f"/wallets/{w1['id']}", json={"name": "Mới"}).status_code == 401
+
+    # Phát sinh 1 giao dịch chi 200,000 trên w1 => current_balance ban đầu = 800,000.00
+    cat_exp = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Ăn trưa", "type": "expense"},
+    ).json()
+    assert (
+        client.post(
+            "/transactions",
+            headers=headers_a,
+            json={
+                "category_id": cat_exp["id"],
+                "wallet_id": w1["id"],
+                "amount": "200000.00",
+                "type": "expense",
+                "transaction_date": "2026-12-23",
+            },
+        ).status_code
+        == 201
+    )
+
+    # 1. Cập nhật điều chỉnh initial_balance từ 1tr -> 2.5tr, đổi tên/loại và xóa icon về None
+    # => current_balance phải lập tức cập nhật động thành 2,500,000 - 200,000 = 2,300,000.00
+    upd_resp = client.patch(
+        f"/wallets/{w1['id']}",
+        headers=headers_a,
+        json={
+            "name": "  ZaloPay B  ",
+            "type": "bank",
+            "initial_balance": "2500000.00",
+            "icon": "   ",
+            "color": None,
+        },
+    )
+    assert upd_resp.status_code == 200
+    upd_body = upd_resp.json()
+    assert upd_body["name"] == "ZaloPay B"  # Trùng tên với User B hoàn toàn hợp lệ
+    assert upd_body["type"] == "bank"
+    assert Decimal(upd_body["initial_balance"]) == Decimal("2500000.00")
+    assert Decimal(upd_body["current_balance"]) == Decimal("2300000.00")
+    assert upd_body["icon"] is None
+    assert upd_body["color"] is None
+    assert upd_body["is_archived"] is False
+
+    # 2. Gửi lại đúng tên hiện tại của chính ví đó (idempotent) -> 200 OK, không báo lỗi 409
+    same_name = client.patch(
+        f"/wallets/{w1['id']}",
+        headers=headers_a,
+        json={"name": "ZaloPay B"},
+    )
+    assert same_name.status_code == 200
+
+    # 3. Lưu trữ ví w1 (is_archived = True) -> tổng tài sản active chỉ còn lại ví w2 (500,000.00)
+    archive_resp = client.patch(
+        f"/wallets/{w1['id']}",
+        headers=headers_a,
+        json={"is_archived": True},
+    )
+    assert archive_resp.status_code == 200
+    assert archive_resp.json()["is_archived"] is True
+
+    after_archive = client.get("/wallets", headers=headers_a).json()
+    assert Decimal(after_archive["total_balance"]) == Decimal("500000.00")
+
+    # Khôi phục ví w1 (is_archived = False) -> tổng tài sản active tăng lại thành 2,800,000.00
+    unarchive_resp = client.patch(
+        f"/wallets/{w1['id']}",
+        headers=headers_a,
+        json={"is_archived": False},
+    )
+    assert unarchive_resp.status_code == 200
+    assert Decimal(client.get("/wallets", headers=headers_a).json()["total_balance"]) == Decimal(
+        "2800000.00"
+    )
+
+    # 4. BR-24: Đổi tên trùng với ví khác (w2: "MoMo") của cùng User A -> 409 Conflict
+    dup_resp = client.patch(
+        f"/wallets/{w1['id']}",
+        headers=headers_a,
+        json={"name": "  MoMo  "},
+    )
+    assert dup_resp.status_code == 409
+
+    # 5. BR-01: Cập nhật ví của User B hoặc ví không tồn tại -> 404 Not Found
+    assert (
+        client.patch(f"/wallets/{w_b['id']}", headers=headers_a, json={"name": "Hack"}).status_code
+        == 404
+    )
+    assert (
+        client.patch("/wallets/999999", headers=headers_a, json={"name": "Không có"}).status_code
+        == 404
+    )
+
+    # 6. Kiểm tra lỗi dữ liệu đầu vào -> 422 Unprocessable Entity
+    invalid_patches = [
+        {},
+        {"name": None},
+        {"name": "   "},
+        {"type": None},
+        {"type": "invalid_type"},
+        {"initial_balance": None},
+        {"initial_balance": "-100"},
+        {"is_archived": None},
+        {"extra_field": "not_allowed"},
+    ]
+    for bad in invalid_patches:
+        r = client.patch(f"/wallets/{w1['id']}", headers=headers_a, json=bad)
+        assert r.status_code == 422, bad

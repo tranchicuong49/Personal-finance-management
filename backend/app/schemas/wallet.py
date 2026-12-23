@@ -1,10 +1,10 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho Wallet (UC-24, UC-25)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho Wallet (UC-24, UC-25, UC-26)."""
 
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 WalletType = Literal["cash", "bank", "ewallet", "credit", "other"]
 
@@ -51,6 +51,46 @@ class WalletCreate(BaseModel):
     @classmethod
     def normalize_optional_fields(cls, value: str | None) -> str | None:
         return _normalize_optional_str(value)
+
+
+class WalletUpdate(BaseModel):
+    """Schema nhận dữ liệu cập nhật ví (tùy chọn từng trường, UC-26)."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    type: WalletType | None = None
+    initial_balance: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0"),
+        lt=Decimal("10000000000000"),
+        max_digits=15,
+        decimal_places=2,
+    )
+    icon: str | None = Field(default=None, max_length=50)
+    color: str | None = Field(default=None, max_length=20)
+    is_archived: bool | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Tên ví không được là null")
+        return _validate_wallet_name(value)
+
+    @field_validator("icon", "color")
+    @classmethod
+    def normalize_optional_fields(cls, value: str | None) -> str | None:
+        return _normalize_optional_str(value)
+
+    @model_validator(mode="after")
+    def validate_fields(self) -> "WalletUpdate":
+        if not self.model_fields_set:
+            raise ValueError("Phải gửi ít nhất một trường để cập nhật")
+        for required_if_set in ("name", "type", "initial_balance", "is_archived"):
+            if required_if_set in self.model_fields_set and getattr(self, required_if_set) is None:
+                raise ValueError(f"Trường '{required_if_set}' không được là null")
+        return self
 
 
 class WalletResponse(BaseModel):
