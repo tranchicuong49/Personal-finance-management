@@ -1,6 +1,6 @@
-"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho Wallet (UC-24, UC-25, UC-26)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật, chuyển tiền và phản hồi cho Wallet (UC-24 -> UC-28)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -114,3 +114,47 @@ class WalletListResponse(BaseModel):
 
     total_balance: Decimal
     items: list[WalletResponse]
+
+
+class WalletTransferCreate(BaseModel):
+    """Schema nhận dữ liệu chuyển tiền nội bộ giữa 2 ví của cùng người dùng (UC-28)."""
+
+    from_wallet_id: int = Field(..., gt=0)
+    to_wallet_id: int = Field(..., gt=0)
+    amount: Decimal = Field(
+        ...,
+        gt=Decimal("0"),
+        lt=Decimal("10000000000000"),
+        max_digits=15,
+        decimal_places=2,
+    )
+    description: str | None = None
+    transfer_date: date
+
+    @field_validator("description")
+    @classmethod
+    def normalize_description(cls, value: str | None) -> str | None:
+        return _normalize_optional_str(value)
+
+
+class WalletTransferResponse(BaseModel):
+    """Schema phản hồi thông tin giao dịch chuyển ví nội bộ (không chứa user_id)."""
+
+    id: int
+    from_wallet_id: int
+    to_wallet_id: int
+    amount: Decimal
+    description: str | None
+    transfer_date: date
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class WalletTransferListResponse(BaseModel):
+    """Schema phản hồi danh sách lịch sử chuyển tiền giữa các ví có phân trang (UC-28)."""
+
+    items: list[WalletTransferResponse]
+    total: int
+    page: int
+    page_size: int

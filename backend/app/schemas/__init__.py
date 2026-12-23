@@ -30,6 +30,9 @@ from app.schemas.wallet import (
     WalletCreate,
     WalletListResponse,
     WalletResponse,
+    WalletTransferCreate,
+    WalletTransferListResponse,
+    WalletTransferResponse,
     WalletType,
     WalletUpdate,
 )
@@ -64,4 +67,7 @@ __all__ = [
     "WalletUpdate",
     "WalletResponse",
     "WalletListResponse",
+    "WalletTransferCreate",
+    "WalletTransferResponse",
+    "WalletTransferListResponse",
 ]

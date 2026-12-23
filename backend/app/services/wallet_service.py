@@ -1,18 +1,22 @@
-"""Xử lý nghiệp vụ quản lý ví / nguồn tiền của người dùng (UC-24 -> UC-27)."""
+"""Xử lý nghiệp vụ quản lý ví / nguồn tiền và chuyển tiền nội bộ (UC-24 -> UC-28)."""
 
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.wallet import Wallet
+from app.models.wallet_transfer import WalletTransfer
 from app.schemas.wallet import (
     WalletCreate,
     WalletListResponse,
     WalletResponse,
+    WalletTransferCreate,
     WalletUpdate,
 )
 
@@ -35,14 +39,39 @@ class WalletInUseError(Exception):
     """Ngoại lệ phát sinh khi xóa ví đã phát sinh giao dịch hoặc dữ liệu tham chiếu (BR-26)."""
 
 
+class WalletNotFoundError(Exception):
+    """Ngoại lệ phát sinh khi ví không tồn tại hoặc không thuộc quyền sở hữu của user."""
+
+
+class SameWalletTransferError(Exception):
+    """Ngoại lệ phát sinh khi ví nguồn và ví đích trùng nhau (BR-27)."""
+
+
+class WalletTransferNotFoundError(Exception):
+    """Ngoại lệ phát sinh khi giao dịch chuyển ví không tồn tại hoặc không thuộc user."""
+
+
 def wallet_is_in_use(db: Session, wallet_id: int) -> bool:
-    """Kiểm tra ví có đang được giao dịch (hoặc dữ liệu nghiệp vụ khác) tham chiếu hay không."""
+    """Kiểm tra ví có đang được giao dịch hoặc lệnh chuyển tiền tham chiếu hay không."""
     tx_count_stmt = (
         select(func.count())
         .select_from(Transaction)
         .where(Transaction.wallet_id == wallet_id)
     )
-    return (db.scalar(tx_count_stmt) or 0) > 0
+    if (db.scalar(tx_count_stmt) or 0) > 0:
+        return True
+
+    transfer_count_stmt = (
+        select(func.count())
+        .select_from(WalletTransfer)
+        .where(
+            or_(
+                WalletTransfer.from_wallet_id == wallet_id,
+                WalletTransfer.to_wallet_id == wallet_id,
+            )
+        )
+    )
+    return (db.scalar(transfer_count_stmt) or 0) > 0
 
 
 def _compute_wallet_net_changes(
@@ -50,15 +79,16 @@ def _compute_wallet_net_changes(
     user_id: int,
     wallet_ids: list[int] | None = None,
 ) -> dict[int, Decimal]:
-    """Tính biến động dòng tiền ròng của từng ví từ giao dịch (và mở rộng cho chuyển ví / sổ nợ)."""
-    conditions = [
+    """Tính biến động dòng tiền ròng của từng ví từ giao dịch thu/chi và chuyển tiền nội bộ (BR-25)."""
+    if wallet_ids is not None and not wallet_ids:
+        return {}
+
+    tx_conditions: list[Any] = [
         Transaction.user_id == user_id,
         Transaction.wallet_id.is_not(None),
     ]
     if wallet_ids is not None:
-        if not wallet_ids:
-            return {}
-        conditions.append(Transaction.wallet_id.in_(wallet_ids))
+        tx_conditions.append(Transaction.wallet_id.in_(wallet_ids))
 
     tx_stmt = (
         select(
@@ -66,7 +96,7 @@ def _compute_wallet_net_changes(
             Transaction.type,
             func.coalesce(func.sum(Transaction.amount), 0),
         )
-        .where(*conditions)
+        .where(*tx_conditions)
         .group_by(Transaction.wallet_id, Transaction.type)
     )
 
@@ -80,6 +110,37 @@ def _compute_wallet_net_changes(
             net_map[w_id] = _quantize_decimal(current_net + delta)
         else:
             net_map[w_id] = _quantize_decimal(current_net - delta)
+
+    out_conditions: list[Any] = [WalletTransfer.user_id == user_id]
+    in_conditions: list[Any] = [WalletTransfer.user_id == user_id]
+    if wallet_ids is not None:
+        out_conditions.append(WalletTransfer.from_wallet_id.in_(wallet_ids))
+        in_conditions.append(WalletTransfer.to_wallet_id.in_(wallet_ids))
+
+    out_stmt = (
+        select(
+            WalletTransfer.from_wallet_id,
+            func.coalesce(func.sum(WalletTransfer.amount), 0),
+        )
+        .where(*out_conditions)
+        .group_by(WalletTransfer.from_wallet_id)
+    )
+    for w_id, total_out in db.execute(out_stmt).all():
+        delta = _quantize_decimal(total_out)
+        net_map[w_id] = _quantize_decimal(net_map.get(w_id, ZERO_DECIMAL) - delta)
+
+    in_stmt = (
+        select(
+            WalletTransfer.to_wallet_id,
+            func.coalesce(func.sum(WalletTransfer.amount), 0),
+        )
+        .where(*in_conditions)
+        .group_by(WalletTransfer.to_wallet_id)
+    )
+    for w_id, total_in in db.execute(in_stmt).all():
+        delta = _quantize_decimal(total_in)
+        net_map[w_id] = _quantize_decimal(net_map.get(w_id, ZERO_DECIMAL) + delta)
+
     return net_map
 
 
@@ -255,3 +316,108 @@ def delete_wallet(
         ) from exc
 
     return True
+
+
+def create_wallet_transfer(
+    db: Session,
+    current_user: User,
+    data: WalletTransferCreate,
+) -> WalletTransfer:
+    """Thực hiện chuyển tiền nội bộ nguyên tử giữa 2 ví của cùng người dùng (UC-28 / BR-27)."""
+    if data.from_wallet_id == data.to_wallet_id:
+        raise SameWalletTransferError("Ví nguồn và ví đích phải khác nhau")
+
+    owned_ids = set(
+        db.scalars(
+            select(Wallet.id).where(
+                Wallet.user_id == current_user.id,
+                Wallet.id.in_([data.from_wallet_id, data.to_wallet_id]),
+            )
+        ).all()
+    )
+    if data.from_wallet_id not in owned_ids or data.to_wallet_id not in owned_ids:
+        raise WalletNotFoundError("Không tìm thấy ví nguồn hoặc ví đích")
+
+    transfer = WalletTransfer(
+        user_id=current_user.id,
+        from_wallet_id=data.from_wallet_id,
+        to_wallet_id=data.to_wallet_id,
+        amount=data.amount,
+        description=data.description,
+        transfer_date=data.transfer_date,
+    )
+    db.add(transfer)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise WalletNotFoundError("Không tìm thấy ví nguồn hoặc ví đích") from exc
+
+    db.refresh(transfer)
+    return transfer
+
+
+def get_wallet_transfers(
+    db: Session,
+    current_user: User,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    order: Literal["asc", "desc"] = "desc",
+    wallet_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> tuple[list[WalletTransfer], int]:
+    """Lấy danh sách lịch sử chuyển tiền nội bộ giữa các ví của người dùng hiện tại (UC-28)."""
+    conditions: list[Any] = [WalletTransfer.user_id == current_user.id]
+    if wallet_id is not None:
+        conditions.append(
+            or_(
+                WalletTransfer.from_wallet_id == wallet_id,
+                WalletTransfer.to_wallet_id == wallet_id,
+            )
+        )
+    if date_from is not None:
+        conditions.append(WalletTransfer.transfer_date >= date_from)
+    if date_to is not None:
+        conditions.append(WalletTransfer.transfer_date <= date_to)
+
+    count_stmt = (
+        select(func.count())
+        .select_from(WalletTransfer)
+        .where(*conditions)
+    )
+    total = db.scalar(count_stmt) or 0
+
+    if order == "asc":
+        order_clauses = (WalletTransfer.transfer_date.asc(), WalletTransfer.id.asc())
+    else:
+        order_clauses = (WalletTransfer.transfer_date.desc(), WalletTransfer.id.desc())
+
+    list_stmt = (
+        select(WalletTransfer)
+        .where(*conditions)
+        .order_by(*order_clauses)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = list(db.scalars(list_stmt).all())
+    return items, total
+
+
+def delete_wallet_transfer(
+    db: Session,
+    current_user: User,
+    transfer_id: int,
+) -> None:
+    """Xóa một giao dịch chuyển ví nội bộ bị nhập nhầm và hoàn lại số dư động hai ví (UC-28)."""
+    stmt = select(WalletTransfer).where(
+        WalletTransfer.id == transfer_id,
+        WalletTransfer.user_id == current_user.id,
+    )
+    transfer = db.scalars(stmt).first()
+    if transfer is None:
+        raise WalletTransferNotFoundError("Không tìm thấy giao dịch chuyển ví")
+
+    db.delete(transfer)
+    db.commit()

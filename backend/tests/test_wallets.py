@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Wallet Management - UC-24 -> UC-27."""
+"""Kiểm thử nhóm Wallet Management - UC-24 -> UC-28."""
 
 from decimal import Decimal
 
@@ -466,3 +466,186 @@ def test_delete_wallet_and_br26_uc27(client, make_user_and_headers):
         "total_balance": "0.00",
         "items": [],
     }
+
+
+def test_transfer_between_wallets_and_statistics_isolation_uc28(
+    client,
+    make_user_and_headers,
+):
+    """UC-28 (BR-01, BR-16, BR-25, BR-26, BR-27): Chuyển tiền nội bộ giữa 2 ví, không tính vào thu/chi và chặn xóa ví đã chuyển."""
+    _, headers_a = make_user_and_headers("trf_a", "trfa@example.com")
+    _, headers_b = make_user_and_headers("trf_b", "trfb@example.com")
+
+    w_bank = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Vietcombank", "type": "bank", "initial_balance": "10000000.00"},
+    ).json()
+    w_cash = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Tiền mặt", "type": "cash", "initial_balance": "500000.00"},
+    ).json()
+    w_momo = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví MoMo", "type": "ewallet", "initial_balance": "200000.00"},
+    ).json()
+    w_b = client.post(
+        "/wallets",
+        headers=headers_b,
+        json={"name": "Ví User B", "type": "bank", "initial_balance": "8000000.00"},
+    ).json()
+
+    # Guest chưa xác thực -> 401
+    assert (
+        client.post(
+            "/wallets/transfers",
+            json={
+                "from_wallet_id": w_bank["id"],
+                "to_wallet_id": w_cash["id"],
+                "amount": "100000.00",
+                "transfer_date": "2026-12-23",
+            },
+        ).status_code
+        == 401
+    )
+    assert client.get("/wallets/transfers").status_code == 401
+
+    # 1. BR-27: Chuyển vào chính ví nguồn -> 400 Bad Request
+    same_wallet_resp = client.post(
+        "/wallets/transfers",
+        headers=headers_a,
+        json={
+            "from_wallet_id": w_bank["id"],
+            "to_wallet_id": w_bank["id"],
+            "amount": "500000.00",
+            "transfer_date": "2026-12-23",
+        },
+    )
+    assert same_wallet_resp.status_code == 400
+
+    # 2. BR-01 & BR-27: Chuyển sang ví của User B hoặc từ ví không tồn tại -> 404 Not Found
+    cross_user_resp = client.post(
+        "/wallets/transfers",
+        headers=headers_a,
+        json={
+            "from_wallet_id": w_bank["id"],
+            "to_wallet_id": w_b["id"],
+            "amount": "500000.00",
+            "transfer_date": "2026-12-23",
+        },
+    )
+    assert cross_user_resp.status_code == 404
+
+    # 3. Số tiền <= 0 -> 422
+    assert (
+        client.post(
+            "/wallets/transfers",
+            headers=headers_a,
+            json={
+                "from_wallet_id": w_bank["id"],
+                "to_wallet_id": w_cash["id"],
+                "amount": "0",
+                "transfer_date": "2026-12-23",
+            },
+        ).status_code
+        == 422
+    )
+
+    # 4. Chuyển tiền hợp lệ: Rút ATM 2,000,000 từ Vietcombank sang Tiền mặt + Nạp MoMo 500,000 từ Vietcombank
+    t1_resp = client.post(
+        "/wallets/transfers",
+        headers=headers_a,
+        json={
+            "from_wallet_id": w_bank["id"],
+            "to_wallet_id": w_cash["id"],
+            "amount": "2000000.00",
+            "description": "  Rút tiền ATM  ",
+            "transfer_date": "2026-12-22",
+        },
+    )
+    assert t1_resp.status_code == 201
+    t1 = t1_resp.json()
+    assert t1["description"] == "Rút tiền ATM"
+    assert "user_id" not in t1
+
+    t2_resp = client.post(
+        "/wallets/transfers",
+        headers=headers_a,
+        json={
+            "from_wallet_id": w_bank["id"],
+            "to_wallet_id": w_momo["id"],
+            "amount": "500000.00",
+            "description": "   ",
+            "transfer_date": "2026-12-23",
+        },
+    )
+    assert t2_resp.status_code == 201
+    t2 = t2_resp.json()
+    assert t2["description"] is None
+
+    # Kiểm tra số dư từng ví:
+    # - Vietcombank: 10,000,000 - 2,000,000 - 500,000 = 7,500,000.00
+    # - Tiền mặt: 500,000 + 2,000,000 = 2,500,000.00
+    # - Ví MoMo: 200,000 + 500,000 = 700,000.00
+    # - Tổng tài sản ròng (total_balance) không đổi: 10,700,000.00
+    wallets_after = client.get("/wallets", headers=headers_a).json()
+    assert Decimal(wallets_after["total_balance"]) == Decimal("10700000.00")
+    balances_by_id = {
+        w["id"]: Decimal(w["current_balance"]) for w in wallets_after["items"]
+    }
+    assert balances_by_id[w_bank["id"]] == Decimal("7500000.00")
+    assert balances_by_id[w_cash["id"]] == Decimal("2500000.00")
+    assert balances_by_id[w_momo["id"]] == Decimal("700000.00")
+
+    # 5. BR-16 & BR-27: Tuyệt đối KHÔNG làm phát sinh Thu nhập hay Chi tiêu trong thống kê tài chính!
+    stats_bal = client.get("/statistics/balance", headers=headers_a).json()
+    assert stats_bal == {
+        "total_income": "0.00",
+        "total_expense": "0.00",
+        "balance": "0.00",
+    }
+
+    # 6. Lịch sử chuyển ví & lọc theo wallet_id / khoảng ngày
+    all_transfers = client.get("/wallets/transfers", headers=headers_a).json()
+    assert all_transfers["total"] == 2
+    assert all_transfers["items"][0]["id"] == t2["id"]  # desc theo ngày
+
+    cash_transfers = client.get(
+        "/wallets/transfers",
+        headers=headers_a,
+        params={"wallet_id": w_cash["id"]},
+    ).json()
+    assert cash_transfers["total"] == 1
+    assert cash_transfers["items"][0]["id"] == t1["id"]
+
+    assert (
+        client.get(
+            "/wallets/transfers",
+            headers=headers_a,
+            params={"date_from": "2026-12-25", "date_to": "2026-12-01"},
+        ).status_code
+        == 400
+    )
+
+    # 7. BR-26: Không cho xóa ví đã tham gia chuyển khoản (dù làm ví nguồn hay ví đích) -> 409 Conflict
+    assert client.delete(f"/wallets/{w_momo['id']}", headers=headers_a).status_code == 409
+    assert client.delete(f"/wallets/{w_bank['id']}", headers=headers_a).status_code == 409
+
+    # 8. Hủy/xóa giao dịch chuyển ví t2 (User B xóa -> 404; User A xóa -> 204):
+    # Số dư Vietcombank hoàn lại 8,000,000.00, MoMo về 200,000.00 và ví MoMo xóa được!
+    assert (
+        client.delete(f"/wallets/transfers/{t2['id']}", headers=headers_b).status_code
+        == 404
+    )
+    del_trf = client.delete(f"/wallets/transfers/{t2['id']}", headers=headers_a)
+    assert del_trf.status_code == 204
+
+    assert Decimal(
+        client.get(f"/wallets/{w_bank['id']}", headers=headers_a).json()["current_balance"]
+    ) == Decimal("8000000.00")
+    assert Decimal(
+        client.get(f"/wallets/{w_momo['id']}", headers=headers_a).json()["current_balance"]
+    ) == Decimal("200000.00")
+    assert client.delete(f"/wallets/{w_momo['id']}", headers=headers_a).status_code == 204
