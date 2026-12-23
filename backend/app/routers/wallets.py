@@ -1,4 +1,4 @@
-"""API quản lý ví / nguồn tiền của người dùng (UC-24, UC-25, UC-26)."""
+"""API quản lý ví / nguồn tiền của người dùng (UC-24 -> UC-27)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -14,7 +14,9 @@ from app.schemas.wallet import (
 )
 from app.services.wallet_service import (
     WalletAlreadyExistsError,
+    WalletInUseError,
     create_wallet,
+    delete_wallet,
     get_wallet_by_id,
     get_wallets,
     update_wallet,
@@ -108,3 +110,30 @@ def update_user_wallet(
             detail="Không tìm thấy ví",
         )
     return WalletResponse.model_validate(wallet)
+
+
+@router.delete(
+    "/{wallet_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa ví/nguồn tiền (UC-27)",
+)
+def delete_user_wallet(
+    wallet_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Xóa vĩnh viễn ví thuộc về người dùng đang đăng nhập nếu chưa phát sinh giao dịch."""
+    try:
+        deleted = delete_wallet(db, current_user, wallet_id)
+    except WalletInUseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy ví",
+        )
+    return None

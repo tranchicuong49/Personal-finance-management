@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Wallet Management - UC-24, UC-25 & UC-26."""
+"""Kiểm thử nhóm Wallet Management - UC-24 -> UC-27."""
 
 from decimal import Decimal
 
@@ -394,3 +394,75 @@ def test_update_wallet_uc26(client, make_user_and_headers):
     for bad in invalid_patches:
         r = client.patch(f"/wallets/{w1['id']}", headers=headers_a, json=bad)
         assert r.status_code == 422, bad
+
+
+def test_delete_wallet_and_br26_uc27(client, make_user_and_headers):
+    """UC-27 (BR-01, BR-26): Chặn xóa ví đang có giao dịch (409); xóa ví rỗng trả 204 và cập nhật tổng tài sản."""
+    _, headers_a = make_user_and_headers("delw_a", "delwa@example.com")
+    _, headers_b = make_user_and_headers("delw_b", "delwb@example.com")
+
+    used_wallet = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "VietinBank", "type": "bank", "initial_balance": "5000000.00"},
+    ).json()
+    unused_wallet = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví phụ", "type": "cash", "initial_balance": "300000.00"},
+    ).json()
+
+    # Guest chưa xác thực -> 401
+    assert client.delete(f"/wallets/{unused_wallet['id']}").status_code == 401
+
+    cat_exp = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Hóa đơn", "type": "expense"},
+    ).json()
+    tx = client.post(
+        "/transactions",
+        headers=headers_a,
+        json={
+            "category_id": cat_exp["id"],
+            "wallet_id": used_wallet["id"],
+            "amount": "500000.00",
+            "type": "expense",
+            "transaction_date": "2026-12-23",
+        },
+    ).json()
+
+    # 1. BR-26: Ví đang có giao dịch tham chiếu -> 409 Conflict, ví vẫn còn nguyên
+    del_in_use = client.delete(f"/wallets/{used_wallet['id']}", headers=headers_a)
+    assert del_in_use.status_code == 409
+    assert client.get(f"/wallets/{used_wallet['id']}", headers=headers_a).status_code == 200
+
+    # 2. BR-01: User B xóa ví của User A hoặc xóa ví không tồn tại -> 404 Not Found
+    assert client.delete(f"/wallets/{unused_wallet['id']}", headers=headers_b).status_code == 404
+    assert client.delete("/wallets/999999", headers=headers_a).status_code == 404
+
+    # 3. Xóa ví chưa phát sinh giao dịch -> 204 No Content, GET chi tiết trả 404, tổng số dư trừ đúng 300k
+    del_unused = client.delete(f"/wallets/{unused_wallet['id']}", headers=headers_a)
+    assert del_unused.status_code == 204
+    assert del_unused.content == b""
+    assert client.get(f"/wallets/{unused_wallet['id']}", headers=headers_a).status_code == 404
+
+    remaining = client.get("/wallets", headers=headers_a).json()
+    assert len(remaining["items"]) == 1
+    assert Decimal(remaining["total_balance"]) == Decimal("4500000.00")
+
+    # 4. Khi gỡ liên kết ví khỏi giao dịch (wallet_id = None), ví used_wallet được phép xóa -> 204
+    detach = client.patch(
+        f"/transactions/{tx['id']}",
+        headers=headers_a,
+        json={"wallet_id": None},
+    )
+    assert detach.status_code == 200
+    assert detach.json()["wallet_id"] is None
+
+    del_after_detach = client.delete(f"/wallets/{used_wallet['id']}", headers=headers_a)
+    assert del_after_detach.status_code == 204
+    assert client.get("/wallets", headers=headers_a).json() == {
+        "total_balance": "0.00",
+        "items": [],
+    }

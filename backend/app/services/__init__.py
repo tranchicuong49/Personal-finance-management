@@ -40,10 +40,13 @@ from app.services.transaction_service import (
 from app.services.user_service import UsernameAlreadyExistsError, update_username
 from app.services.wallet_service import (
     WalletAlreadyExistsError,
+    WalletInUseError,
     create_wallet,
+    delete_wallet,
     get_wallet_by_id,
     get_wallets,
     update_wallet,
+    wallet_is_in_use,
 )
 
 __all__ = [
@@ -81,8 +84,11 @@ __all__ = [
     "get_category_statistics",
     "get_cashflow_trend",
     "WalletAlreadyExistsError",
+    "WalletInUseError",
+    "wallet_is_in_use",
     "create_wallet",
     "get_wallets",
     "get_wallet_by_id",
     "update_wallet",
+    "delete_wallet",
 ]

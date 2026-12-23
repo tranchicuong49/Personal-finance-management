@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý ví / nguồn tiền của người dùng (UC-24, UC-25, UC-26)."""
+"""Xử lý nghiệp vụ quản lý ví / nguồn tiền của người dùng (UC-24 -> UC-27)."""
 
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -29,6 +29,20 @@ def _quantize_decimal(value: Decimal | int | None) -> Decimal:
 
 class WalletAlreadyExistsError(Exception):
     """Ngoại lệ phát sinh khi tên ví đã tồn tại trong tài khoản của user (BR-24)."""
+
+
+class WalletInUseError(Exception):
+    """Ngoại lệ phát sinh khi xóa ví đã phát sinh giao dịch hoặc dữ liệu tham chiếu (BR-26)."""
+
+
+def wallet_is_in_use(db: Session, wallet_id: int) -> bool:
+    """Kiểm tra ví có đang được giao dịch (hoặc dữ liệu nghiệp vụ khác) tham chiếu hay không."""
+    tx_count_stmt = (
+        select(func.count())
+        .select_from(Transaction)
+        .where(Transaction.wallet_id == wallet_id)
+    )
+    return (db.scalar(tx_count_stmt) or 0) > 0
 
 
 def _compute_wallet_net_changes(
@@ -210,3 +224,34 @@ def update_wallet(
         _quantize_decimal(wallet.initial_balance) + net_delta
     )
     return wallet
+
+
+def delete_wallet(
+    db: Session,
+    current_user: User,
+    wallet_id: int,
+) -> bool:
+    """Xóa vĩnh viễn ví thuộc về người dùng hiện tại nếu chưa phát sinh dữ liệu tham chiếu (UC-27)."""
+    stmt = select(Wallet).where(
+        Wallet.id == wallet_id,
+        Wallet.user_id == current_user.id,
+    )
+    wallet = db.scalars(stmt).first()
+    if wallet is None:
+        return False
+
+    if wallet_is_in_use(db, wallet.id):
+        raise WalletInUseError(
+            "Không thể xóa ví đang có giao dịch sử dụng; hãy dùng chức năng lưu trữ ví"
+        )
+
+    db.delete(wallet)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise WalletInUseError(
+            "Không thể xóa ví đang có dữ liệu tham chiếu; hãy dùng chức năng lưu trữ ví"
+        ) from exc
+
+    return True
