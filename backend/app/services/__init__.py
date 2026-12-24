@@ -10,6 +10,8 @@ from app.services.budget_service import (
     BudgetCategoryNotFoundError,
     BudgetCategoryTypeError,
     create_budget,
+    get_budget_by_id,
+    get_monthly_budgets,
 )
 from app.services.category_service import (
     CategoryAlreadyExistsError,
@@ -113,4 +115,6 @@ __all__ = [
     "BudgetCategoryNotFoundError",
     "BudgetCategoryTypeError",
     "create_budget",
+    "get_monthly_budgets",
+    "get_budget_by_id",
 ]

@@ -1,4 +1,4 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho Budget (UC-29)."""
+"""Định nghĩa dữ liệu tạo mới và phản hồi cho Budget (UC-29, UC-30)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -38,3 +38,18 @@ class BudgetResponse(BaseModel):
     usage_percentage: Decimal
     alert_status: BudgetAlertStatus
     created_at: datetime
+
+
+class MonthlyBudgetListResponse(BaseModel):
+    """Schema phản hồi danh sách ngân sách tháng kèm tổng quan tiến độ và số lượng cảnh báo (UC-30)."""
+
+    year: int
+    month: int
+    total_limit: Decimal
+    total_spent: Decimal
+    total_remaining: Decimal
+    overall_usage_percentage: Decimal
+    overall_alert_status: BudgetAlertStatus
+    exceeded_count: int
+    warning_count: int
+    items: list[BudgetResponse]

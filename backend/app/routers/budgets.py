@@ -1,20 +1,73 @@
-"""API quản lý ngân sách chi tiêu hằng tháng của người dùng (UC-29)."""
+"""API quản lý ngân sách chi tiêu hằng tháng của người dùng (UC-29, UC-30)."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.budget import BudgetCreate, BudgetResponse
+from app.schemas.budget import (
+    BudgetCreate,
+    BudgetResponse,
+    MonthlyBudgetListResponse,
+)
 from app.services.budget_service import (
     BudgetAlreadyExistsError,
     BudgetCategoryNotFoundError,
     BudgetCategoryTypeError,
     create_budget,
+    get_budget_by_id,
+    get_monthly_budgets,
 )
 
 router = APIRouter(prefix="/budgets", tags=["Budgets"])
+
+
+@router.get(
+    "",
+    response_model=MonthlyBudgetListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem danh sách ngân sách tháng kèm tiến độ và cảnh báo (UC-30)",
+)
+def list_user_monthly_budgets(
+    year: int | None = Query(default=None, ge=1900, le=2100),
+    month: int | None = Query(default=None, ge=1, le=12),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MonthlyBudgetListResponse:
+    """Lấy danh sách ngân sách của tháng (mặc định là tháng/năm hiện tại nếu không truyền)."""
+    today = date.today()
+    resolved_year = year if year is not None else today.year
+    resolved_month = month if month is not None else today.month
+    return get_monthly_budgets(
+        db,
+        current_user,
+        year=resolved_year,
+        month=resolved_month,
+    )
+
+
+@router.get(
+    "/{budget_id}",
+    response_model=BudgetResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem chi tiết một ngân sách và tiến độ chi tiêu (UC-30)",
+)
+def read_user_budget(
+    budget_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BudgetResponse:
+    """Xem thông tin chi tiết một ngân sách thuộc về người dùng đang đăng nhập."""
+    budget = get_budget_by_id(db, current_user, budget_id)
+    if budget is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy ngân sách",
+        )
+    return budget
 
 
 @router.post(

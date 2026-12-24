@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý ngân sách chi tiêu hằng tháng (UC-29)."""
+"""Xử lý nghiệp vụ quản lý ngân sách chi tiêu hằng tháng (UC-29, UC-30)."""
 
 import calendar
 from datetime import date
@@ -9,9 +9,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.budget import Budget
+from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.user import User
-from app.schemas.budget import BudgetAlertStatus, BudgetCreate, BudgetResponse
+from app.schemas.budget import (
+    BudgetAlertStatus,
+    BudgetCreate,
+    BudgetResponse,
+    MonthlyBudgetListResponse,
+)
 from app.services.category_service import get_category_by_id
 
 TWO_PLACES = Decimal("0.01")
@@ -164,5 +170,148 @@ def create_budget(
     return _build_budget_response(
         budget,
         category_name=category.name,
+        spent_amount=spent,
+    )
+
+
+def get_monthly_budgets(
+    db: Session,
+    current_user: User,
+    *,
+    year: int,
+    month: int,
+) -> MonthlyBudgetListResponse:
+    """Lấy danh sách ngân sách trong tháng kèm tổng hợp thực chi và thống kê cảnh báo không bị N+1 query (UC-30)."""
+    budget_stmt = (
+        select(Budget, Category.name)
+        .join(
+            Category,
+            (Category.id == Budget.category_id)
+            & (Category.user_id == Budget.user_id),
+        )
+        .where(
+            Budget.user_id == current_user.id,
+            Budget.year == year,
+            Budget.month == month,
+        )
+        .order_by(Budget.id.asc())
+    )
+    budget_rows = db.execute(budget_stmt).all()
+
+    if not budget_rows:
+        return MonthlyBudgetListResponse(
+            year=year,
+            month=month,
+            total_limit=ZERO_DECIMAL,
+            total_spent=ZERO_DECIMAL,
+            total_remaining=ZERO_DECIMAL,
+            overall_usage_percentage=ZERO_DECIMAL,
+            overall_alert_status="safe",
+            exceeded_count=0,
+            warning_count=0,
+            items=[],
+        )
+
+    category_ids = [b.category_id for b, _ in budget_rows]
+    first_day = date(year, month, 1)
+    last_day = date(year, month, calendar.monthrange(year, month)[1])
+
+    spent_stmt = (
+        select(
+            Transaction.category_id,
+            func.coalesce(func.sum(Transaction.amount), 0),
+        )
+        .where(
+            Transaction.user_id == current_user.id,
+            Transaction.type == "expense",
+            Transaction.category_id.in_(category_ids),
+            Transaction.transaction_date >= first_day,
+            Transaction.transaction_date <= last_day,
+        )
+        .group_by(Transaction.category_id)
+    )
+    spent_map: dict[int, Decimal] = {
+        cat_id: _quantize_decimal(total_amt)
+        for cat_id, total_amt in db.execute(spent_stmt).all()
+    }
+
+    items: list[BudgetResponse] = []
+    total_limit = ZERO_DECIMAL
+    total_spent = ZERO_DECIMAL
+    exceeded_count = 0
+    warning_count = 0
+
+    for budget, category_name in budget_rows:
+        cat_spent = spent_map.get(budget.category_id, ZERO_DECIMAL)
+        item = _build_budget_response(
+            budget,
+            category_name=category_name,
+            spent_amount=cat_spent,
+        )
+        items.append(item)
+        total_limit = _quantize_decimal(total_limit + item.limit_amount)
+        total_spent = _quantize_decimal(total_spent + item.spent_amount)
+        if item.alert_status == "exceeded":
+            exceeded_count += 1
+        elif item.alert_status == "warning":
+            warning_count += 1
+
+    # Sắp xếp ưu tiên danh mục có tỷ lệ sử dụng ngân sách cao nhất lên đầu để dễ nhận diện rủi ro
+    items.sort(key=lambda item: (-item.usage_percentage, item.id))
+
+    total_remaining = _quantize_decimal(total_limit - total_spent)
+    overall_pct = (total_spent * HUNDRED_DECIMAL / total_limit).quantize(
+        TWO_PLACES,
+        rounding=ROUND_HALF_UP,
+    )
+    overall_status = _resolve_budget_alert_status(total_spent, total_limit)
+
+    return MonthlyBudgetListResponse(
+        year=year,
+        month=month,
+        total_limit=total_limit,
+        total_spent=total_spent,
+        total_remaining=total_remaining,
+        overall_usage_percentage=overall_pct,
+        overall_alert_status=overall_status,
+        exceeded_count=exceeded_count,
+        warning_count=warning_count,
+        items=items,
+    )
+
+
+def get_budget_by_id(
+    db: Session,
+    current_user: User,
+    budget_id: int,
+) -> BudgetResponse | None:
+    """Xem chi tiết một thiết lập ngân sách kèm tiến độ chi tiêu hiện tại (UC-30)."""
+    stmt = (
+        select(Budget, Category.name)
+        .join(
+            Category,
+            (Category.id == Budget.category_id)
+            & (Category.user_id == Budget.user_id),
+        )
+        .where(
+            Budget.id == budget_id,
+            Budget.user_id == current_user.id,
+        )
+    )
+    row = db.execute(stmt).first()
+    if row is None:
+        return None
+
+    budget, category_name = row
+    spent = _get_category_monthly_spent(
+        db,
+        current_user.id,
+        budget.category_id,
+        budget.year,
+        budget.month,
+    )
+    return _build_budget_response(
+        budget,
+        category_name=category_name,
         spent_amount=spent,
     )
