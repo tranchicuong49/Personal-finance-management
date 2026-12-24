@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.routers.auth import router as auth_router
+from app.routers.budgets import router as budgets_router
 from app.routers.categories import router as categories_router
 from app.routers.statistics import router as statistics_router
 from app.routers.transactions import router as transactions_router
@@ -46,3 +47,4 @@ app.include_router(categories_router)
 app.include_router(transactions_router)
 app.include_router(statistics_router)
 app.include_router(wallets_router)
+app.include_router(budgets_router)

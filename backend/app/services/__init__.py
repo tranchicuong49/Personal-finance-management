@@ -5,6 +5,12 @@ from app.services.auth_service import (
     refresh_user_token,
     register_user,
 )
+from app.services.budget_service import (
+    BudgetAlreadyExistsError,
+    BudgetCategoryNotFoundError,
+    BudgetCategoryTypeError,
+    create_budget,
+)
 from app.services.category_service import (
     CategoryAlreadyExistsError,
     CategoryInUseError,
@@ -103,4 +109,8 @@ __all__ = [
     "create_wallet_transfer",
     "get_wallet_transfers",
     "delete_wallet_transfer",
+    "BudgetAlreadyExistsError",
+    "BudgetCategoryNotFoundError",
+    "BudgetCategoryTypeError",
+    "create_budget",
 ]

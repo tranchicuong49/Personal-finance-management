@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.budget import Budget
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -23,13 +24,21 @@ class CategoryInUseError(Exception):
 
 
 def category_has_transactions(db: Session, category_id: int) -> bool:
-    """Kiểm tra danh mục có đang được giao dịch nào tham chiếu hay không."""
-    count_stmt = (
+    """Kiểm tra danh mục có đang được giao dịch hoặc ngân sách nào tham chiếu hay không."""
+    tx_count_stmt = (
         select(func.count())
         .select_from(Transaction)
         .where(Transaction.category_id == category_id)
     )
-    return (db.scalar(count_stmt) or 0) > 0
+    if (db.scalar(tx_count_stmt) or 0) > 0:
+        return True
+
+    budget_count_stmt = (
+        select(func.count())
+        .select_from(Budget)
+        .where(Budget.category_id == category_id)
+    )
+    return (db.scalar(budget_count_stmt) or 0) > 0
 
 
 def create_category(
@@ -127,9 +136,13 @@ def update_category(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        if "fk_transactions_category_user_type" in str(exc):
+        err_text = str(exc)
+        if (
+            "fk_transactions_category_user_type" in err_text
+            or "fk_budgets_category_user_type" in err_text
+        ):
             raise CategoryTypeInUseError(
-                "Không thể thay đổi loại danh mục khi đã có giao dịch sử dụng"
+                "Không thể thay đổi loại danh mục khi đã có dữ liệu sử dụng"
             ) from exc
         raise CategoryAlreadyExistsError("Danh mục đã tồn tại") from exc
 
