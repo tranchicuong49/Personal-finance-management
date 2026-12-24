@@ -12,6 +12,7 @@ from app.services.budget_service import (
     create_budget,
     get_budget_by_id,
     get_monthly_budgets,
+    update_budget,
 )
 from app.services.category_service import (
     CategoryAlreadyExistsError,
@@ -117,4 +118,5 @@ __all__ = [
     "create_budget",
     "get_monthly_budgets",
     "get_budget_by_id",
+    "update_budget",
 ]

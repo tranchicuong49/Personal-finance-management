@@ -1,4 +1,4 @@
-"""API quản lý ngân sách chi tiêu hằng tháng của người dùng (UC-29, UC-30)."""
+"""API quản lý ngân sách chi tiêu hằng tháng của người dùng (UC-29 -> UC-31)."""
 
 from datetime import date
 
@@ -11,6 +11,7 @@ from app.models.user import User
 from app.schemas.budget import (
     BudgetCreate,
     BudgetResponse,
+    BudgetUpdate,
     MonthlyBudgetListResponse,
 )
 from app.services.budget_service import (
@@ -20,6 +21,7 @@ from app.services.budget_service import (
     create_budget,
     get_budget_by_id,
     get_monthly_budgets,
+    update_budget,
 )
 
 router = APIRouter(prefix="/budgets", tags=["Budgets"])
@@ -99,3 +101,25 @@ def create_user_budget(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+
+@router.patch(
+    "/{budget_id}",
+    response_model=BudgetResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Điều chỉnh hạn mức ngân sách tháng (UC-31)",
+)
+def update_user_budget(
+    budget_id: int,
+    data: BudgetUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BudgetResponse:
+    """Cập nhật hạn mức tiền của một ngân sách thuộc về người dùng đang đăng nhập."""
+    budget = update_budget(db, current_user, budget_id, data)
+    if budget is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy ngân sách",
+        )
+    return budget

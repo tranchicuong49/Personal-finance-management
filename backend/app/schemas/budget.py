@@ -1,10 +1,10 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho Budget (UC-29, UC-30)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho Budget (UC-29 -> UC-31)."""
 
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 BudgetAlertStatus = Literal["safe", "warning", "exceeded"]
 
@@ -22,6 +22,20 @@ class BudgetCreate(BaseModel):
         max_digits=15,
         decimal_places=2,
     )
+
+
+class BudgetUpdate(BaseModel):
+    """Schema nhận dữ liệu điều chỉnh hạn mức tiền của ngân sách đã tạo (UC-31)."""
+
+    limit_amount: Decimal = Field(
+        ...,
+        gt=Decimal("0"),
+        lt=Decimal("10000000000000"),
+        max_digits=15,
+        decimal_places=2,
+    )
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class BudgetResponse(BaseModel):

@@ -2,6 +2,7 @@ from app.schemas.budget import (
     BudgetAlertStatus,
     BudgetCreate,
     BudgetResponse,
+    BudgetUpdate,
     MonthlyBudgetListResponse,
 )
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
@@ -78,6 +79,7 @@ __all__ = [
     "WalletTransferListResponse",
     "BudgetAlertStatus",
     "BudgetCreate",
+    "BudgetUpdate",
     "BudgetResponse",
     "MonthlyBudgetListResponse",
 ]

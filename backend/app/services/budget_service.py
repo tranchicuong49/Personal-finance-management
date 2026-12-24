@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý ngân sách chi tiêu hằng tháng (UC-29, UC-30)."""
+"""Xử lý nghiệp vụ quản lý ngân sách chi tiêu hằng tháng (UC-29 -> UC-31)."""
 
 import calendar
 from datetime import date
@@ -16,6 +16,7 @@ from app.schemas.budget import (
     BudgetAlertStatus,
     BudgetCreate,
     BudgetResponse,
+    BudgetUpdate,
     MonthlyBudgetListResponse,
 )
 from app.services.category_service import get_category_by_id
@@ -303,6 +304,49 @@ def get_budget_by_id(
         return None
 
     budget, category_name = row
+    spent = _get_category_monthly_spent(
+        db,
+        current_user.id,
+        budget.category_id,
+        budget.year,
+        budget.month,
+    )
+    return _build_budget_response(
+        budget,
+        category_name=category_name,
+        spent_amount=spent,
+    )
+
+
+def update_budget(
+    db: Session,
+    current_user: User,
+    budget_id: int,
+    data: BudgetUpdate,
+) -> BudgetResponse | None:
+    """Cập nhật số tiền hạn mức của ngân sách và tính lại ngay tiến độ & mức cảnh báo (UC-31)."""
+    stmt = (
+        select(Budget, Category.name)
+        .join(
+            Category,
+            (Category.id == Budget.category_id)
+            & (Category.user_id == Budget.user_id),
+        )
+        .where(
+            Budget.id == budget_id,
+            Budget.user_id == current_user.id,
+        )
+    )
+    row = db.execute(stmt).first()
+    if row is None:
+        return None
+
+    budget, category_name = row
+    budget.limit_amount = data.limit_amount
+    db.add(budget)
+    db.commit()
+    db.refresh(budget)
+
     spent = _get_category_monthly_spent(
         db,
         current_user.id,

@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Budget Management - UC-29 & UC-30."""
+"""Kiểm thử nhóm Budget Management - UC-29 -> UC-31."""
 
 from datetime import date
 from decimal import Decimal
@@ -446,3 +446,140 @@ def test_get_monthly_budgets_progress_sorting_and_isolation_uc30(
 
     assert client.get(f"/budgets/{b_other['id']}", headers=headers_a).status_code == 404
     assert client.get("/budgets/999999", headers=headers_a).status_code == 404
+
+
+def test_update_budget_alert_transition_and_validation_uc31(
+    client,
+    make_user_and_headers,
+):
+    """UC-31 (BR-01, BR-09, BR-21, BR-30): Điều chỉnh hạn mức làm thay đổi động mức cảnh báo và khoá cứng khóa định danh."""
+    _, headers_a = make_user_and_headers("updb_a", "updba@example.com")
+    _, headers_b = make_user_and_headers("updb_b", "updbb@example.com")
+
+    cat_food = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Ăn uống", "type": "expense"},
+    ).json()
+    cat_b = client.post(
+        "/categories",
+        headers=headers_b,
+        json={"name": "Ăn uống B", "type": "expense"},
+    ).json()
+
+    # Phát sinh chi tiêu 1,200,000 trong tháng 12/2026 cho User A
+    assert (
+        client.post(
+            "/transactions",
+            headers=headers_a,
+            json={
+                "category_id": cat_food["id"],
+                "amount": "1200000.00",
+                "type": "expense",
+                "transaction_date": "2026-12-15",
+            },
+        ).status_code
+        == 201
+    )
+
+    # Tạo ngân sách ban đầu 1,000,000 -> đang vượt trần 120.00% ('exceeded')
+    budget_a = client.post(
+        "/budgets",
+        headers=headers_a,
+        json={
+            "category_id": cat_food["id"],
+            "year": 2026,
+            "month": 12,
+            "limit_amount": "1000000.00",
+        },
+    ).json()
+    assert budget_a["alert_status"] == "exceeded"
+
+    budget_b = client.post(
+        "/budgets",
+        headers=headers_b,
+        json={
+            "category_id": cat_b["id"],
+            "year": 2026,
+            "month": 12,
+            "limit_amount": "2000000.00",
+        },
+    ).json()
+
+    # Guest chưa xác thực -> 401
+    assert (
+        client.patch(
+            f"/budgets/{budget_a['id']}",
+            json={"limit_amount": "1500000.00"},
+        ).status_code
+        == 401
+    )
+
+    # 1. Nâng hạn mức lên 1,500,000 -> thực chi 1,200,000 chiếm đúng 80.00% -> hạ xuống 'warning'
+    to_warning = client.patch(
+        f"/budgets/{budget_a['id']}",
+        headers=headers_a,
+        json={"limit_amount": "1500000.00"},
+    )
+    assert to_warning.status_code == 200
+    w_body = to_warning.json()
+    assert Decimal(w_body["limit_amount"]) == Decimal("1500000.00")
+    assert Decimal(w_body["spent_amount"]) == Decimal("1200000.00")
+    assert Decimal(w_body["remaining_amount"]) == Decimal("300000.00")
+    assert Decimal(w_body["usage_percentage"]) == Decimal("80.00")
+    assert w_body["alert_status"] == "warning"
+
+    # 2. Nâng tiếp hạn mức lên 2,400,000 -> thực chi 1,200,000 chiếm 50.00% -> về 'safe'
+    to_safe = client.patch(
+        f"/budgets/{budget_a['id']}",
+        headers=headers_a,
+        json={"limit_amount": "2400000.00"},
+    )
+    assert to_safe.status_code == 200
+    s_body = to_safe.json()
+    assert Decimal(s_body["remaining_amount"]) == Decimal("1200000.00")
+    assert Decimal(s_body["usage_percentage"]) == Decimal("50.00")
+    assert s_body["alert_status"] == "safe"
+
+    # Kiểm tra GET /budgets tháng 12/2026 phản ánh ngay hạn mức mới & exceeded_count/warning_count = 0
+    monthly_summary = client.get(
+        "/budgets",
+        headers=headers_a,
+        params={"year": 2026, "month": 12},
+    ).json()
+    assert Decimal(monthly_summary["total_limit"]) == Decimal("2400000.00")
+    assert monthly_summary["exceeded_count"] == 0
+    assert monthly_summary["warning_count"] == 0
+
+    # 3. BR-01: Sửa ngân sách của User B hoặc ID không tồn tại -> 404 Not Found
+    assert (
+        client.patch(
+            f"/budgets/{budget_b['id']}",
+            headers=headers_a,
+            json={"limit_amount": "500000.00"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.patch(
+            "/budgets/999999",
+            headers=headers_a,
+            json={"limit_amount": "500000.00"},
+        ).status_code
+        == 404
+    )
+
+    # 4. Kiểm tra dữ liệu không hợp lệ & cấm sửa khóa định danh (category_id, year, month) -> 422
+    invalid_patches = [
+        {},
+        {"limit_amount": None},
+        {"limit_amount": "0"},
+        {"limit_amount": "-1000"},
+        {"limit_amount": "1500.555"},
+        {"limit_amount": "2000000.00", "month": 11},
+        {"limit_amount": "2000000.00", "year": 2027},
+        {"limit_amount": "2000000.00", "category_id": cat_food["id"]},
+    ]
+    for bad in invalid_patches:
+        r = client.patch(f"/budgets/{budget_a['id']}", headers=headers_a, json=bad)
+        assert r.status_code == 422, bad
