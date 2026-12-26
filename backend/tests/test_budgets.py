@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Budget Management - UC-29 -> UC-31."""
+"""Kiểm thử nhóm Budget Management - UC-29 -> UC-32."""
 
 from datetime import date
 from decimal import Decimal
@@ -583,3 +583,98 @@ def test_update_budget_alert_transition_and_validation_uc31(
     for bad in invalid_patches:
         r = client.patch(f"/budgets/{budget_a['id']}", headers=headers_a, json=bad)
         assert r.status_code == 422, bad
+
+
+def test_delete_budget_preserves_transactions_and_unlocks_category_uc32(
+    client,
+    make_user_and_headers,
+):
+    """UC-32 (BR-01, BR-08): Xóa ngân sách trả 204, giữ nguyên giao dịch đã chi và giải phóng khóa xóa danh mục rỗng."""
+    _, headers_a = make_user_and_headers("delb_a", "delba@example.com")
+    _, headers_b = make_user_and_headers("delb_b", "delbb@example.com")
+
+    cat_food = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Ăn uống", "type": "expense"},
+    ).json()
+    cat_unused = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Dự phòng", "type": "expense"},
+    ).json()
+
+    tx = client.post(
+        "/transactions",
+        headers=headers_a,
+        json={
+            "category_id": cat_food["id"],
+            "amount": "450000.00",
+            "type": "expense",
+            "transaction_date": "2026-12-24",
+        },
+    ).json()
+
+    b_food = client.post(
+        "/budgets",
+        headers=headers_a,
+        json={
+            "category_id": cat_food["id"],
+            "year": 2026,
+            "month": 12,
+            "limit_amount": "1500000.00",
+        },
+    ).json()
+    b_unused = client.post(
+        "/budgets",
+        headers=headers_a,
+        json={
+            "category_id": cat_unused["id"],
+            "year": 2026,
+            "month": 12,
+            "limit_amount": "500000.00",
+        },
+    ).json()
+
+    # Guest chưa xác thực -> 401
+    assert client.delete(f"/budgets/{b_food['id']}").status_code == 401
+
+    # 1. BR-01: User B xóa ngân sách của User A hoặc xóa ID không tồn tại -> 404 Not Found
+    assert client.delete(f"/budgets/{b_food['id']}", headers=headers_b).status_code == 404
+    assert client.delete("/budgets/999999", headers=headers_a).status_code == 404
+
+    # 2. Xóa ngân sách b_food (danh mục đã có giao dịch) -> 204 No Content
+    del_food = client.delete(f"/budgets/{b_food['id']}", headers=headers_a)
+    assert del_food.status_code == 204
+    assert del_food.content == b""
+    assert client.get(f"/budgets/{b_food['id']}", headers=headers_a).status_code == 404
+
+    # Giao dịch gốc và thống kê chi tiêu vẫn được bảo toàn nguyên vẹn 100%
+    assert client.get(f"/transactions/{tx['id']}", headers=headers_a).status_code == 200
+    assert Decimal(
+        client.get("/statistics/total-expense", headers=headers_a).json()["total_expense"]
+    ) == Decimal("450000.00")
+
+    # Tổng ngân sách tháng 12/2026 giảm từ 2,000,000 xuống còn 500,000 (chỉ còn b_unused)
+    # và total_spent của kế hoạch ngân sách về 0.00 (vì cat_food không còn nằm trong kế hoạch ngân sách)
+    monthly_after = client.get(
+        "/budgets",
+        headers=headers_a,
+        params={"year": 2026, "month": 12},
+    ).json()
+    assert Decimal(monthly_after["total_limit"]) == Decimal("500000.00")
+    assert Decimal(monthly_after["total_spent"]) == Decimal("0.00")
+    assert len(monthly_after["items"]) == 1
+
+    # 3. Trước khi xóa b_unused: cat_unused chưa có giao dịch nhưng đang vướng b_unused nên không xóa được (409)
+    assert (
+        client.delete(f"/categories/{cat_unused['id']}", headers=headers_a).status_code
+        == 409
+    )
+
+    # Sau khi xóa ngân sách b_unused -> khóa tham chiếu được giải phóng, xóa cat_unused thành công (204)!
+    assert client.delete(f"/budgets/{b_unused['id']}", headers=headers_a).status_code == 204
+    assert (
+        client.delete(f"/categories/{cat_unused['id']}", headers=headers_a).status_code
+        == 204
+    )

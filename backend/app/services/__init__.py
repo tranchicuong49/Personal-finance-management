@@ -10,6 +10,7 @@ from app.services.budget_service import (
     BudgetCategoryNotFoundError,
     BudgetCategoryTypeError,
     create_budget,
+    delete_budget,
     get_budget_by_id,
     get_monthly_budgets,
     update_budget,
@@ -119,4 +120,5 @@ __all__ = [
     "get_monthly_budgets",
     "get_budget_by_id",
     "update_budget",
+    "delete_budget",
 ]

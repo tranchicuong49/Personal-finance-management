@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý ngân sách chi tiêu hằng tháng (UC-29 -> UC-31)."""
+"""Xử lý nghiệp vụ quản lý ngân sách chi tiêu hằng tháng (UC-29 -> UC-32)."""
 
 import calendar
 from datetime import date
@@ -359,3 +359,22 @@ def update_budget(
         category_name=category_name,
         spent_amount=spent,
     )
+
+
+def delete_budget(
+    db: Session,
+    current_user: User,
+    budget_id: int,
+) -> bool:
+    """Xóa vĩnh viễn thiết lập ngân sách thuộc về người dùng hiện tại (UC-32)."""
+    stmt = select(Budget).where(
+        Budget.id == budget_id,
+        Budget.user_id == current_user.id,
+    )
+    budget = db.scalars(stmt).first()
+    if budget is None:
+        return False
+
+    db.delete(budget)
+    db.commit()
+    return True

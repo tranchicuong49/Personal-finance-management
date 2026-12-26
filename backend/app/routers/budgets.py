@@ -1,4 +1,4 @@
-"""API quản lý ngân sách chi tiêu hằng tháng của người dùng (UC-29 -> UC-31)."""
+"""API quản lý ngân sách chi tiêu hằng tháng của người dùng (UC-29 -> UC-32)."""
 
 from datetime import date
 
@@ -19,6 +19,7 @@ from app.services.budget_service import (
     BudgetCategoryNotFoundError,
     BudgetCategoryTypeError,
     create_budget,
+    delete_budget,
     get_budget_by_id,
     get_monthly_budgets,
     update_budget,
@@ -123,3 +124,23 @@ def update_user_budget(
             detail="Không tìm thấy ngân sách",
         )
     return budget
+
+
+@router.delete(
+    "/{budget_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa thiết lập ngân sách tháng (UC-32)",
+)
+def delete_user_budget(
+    budget_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Xóa vĩnh viễn một thiết lập ngân sách mà không ảnh hưởng đến giao dịch hay danh mục gốc."""
+    deleted = delete_budget(db, current_user, budget_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy ngân sách",
+        )
+    return None
