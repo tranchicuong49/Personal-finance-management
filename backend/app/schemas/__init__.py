@@ -6,6 +6,11 @@ from app.schemas.budget import (
     MonthlyBudgetListResponse,
 )
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
+from app.schemas.recurring import (
+    RecurringCreate,
+    RecurringFrequency,
+    RecurringResponse,
+)
 from app.schemas.statistics import (
     BalanceResponse,
     CashflowTrendPoint,
@@ -82,4 +87,7 @@ __all__ = [
     "BudgetUpdate",
     "BudgetResponse",
     "MonthlyBudgetListResponse",
+    "RecurringFrequency",
+    "RecurringCreate",
+    "RecurringResponse",
 ]

@@ -26,6 +26,13 @@ from app.services.category_service import (
     get_category_by_id,
     update_category,
 )
+from app.services.recurring_service import (
+    RecurringCategoryNotFoundError,
+    RecurringCategoryTypeMismatchError,
+    RecurringInvalidDateRangeError,
+    RecurringWalletNotFoundError,
+    create_recurring_rule,
+)
 from app.services.statistics_service import (
     get_balance,
     get_cashflow_trend,
@@ -121,4 +128,9 @@ __all__ = [
     "get_budget_by_id",
     "update_budget",
     "delete_budget",
+    "RecurringInvalidDateRangeError",
+    "RecurringCategoryNotFoundError",
+    "RecurringCategoryTypeMismatchError",
+    "RecurringWalletNotFoundError",
+    "create_recurring_rule",
 ]

@@ -76,6 +76,7 @@ class TransactionResponse(BaseModel):
     id: int
     category_id: int
     wallet_id: int | None = None
+    recurring_id: int | None = None
     amount: Decimal
     type: Literal["income", "expense"]
     description: str | None

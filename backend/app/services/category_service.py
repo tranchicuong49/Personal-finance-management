@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.budget import Budget
 from app.models.category import Category
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.category import CategoryCreate, CategoryUpdate
@@ -38,7 +39,15 @@ def category_has_transactions(db: Session, category_id: int) -> bool:
         .select_from(Budget)
         .where(Budget.category_id == category_id)
     )
-    return (db.scalar(budget_count_stmt) or 0) > 0
+    if (db.scalar(budget_count_stmt) or 0) > 0:
+        return True
+
+    recurring_count_stmt = (
+        select(func.count())
+        .select_from(RecurringTransaction)
+        .where(RecurringTransaction.category_id == category_id)
+    )
+    return (db.scalar(recurring_count_stmt) or 0) > 0
 
 
 def create_category(
@@ -140,6 +149,7 @@ def update_category(
         if (
             "fk_transactions_category_user_type" in err_text
             or "fk_budgets_category_user_type" in err_text
+            or "fk_recurring_transactions_category_user_type" in err_text
         ):
             raise CategoryTypeInUseError(
                 "Không thể thay đổi loại danh mục khi đã có dữ liệu sử dụng"

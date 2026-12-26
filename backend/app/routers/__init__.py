@@ -1,6 +1,7 @@
 from app.routers.auth import router as auth_router
 from app.routers.budgets import router as budgets_router
 from app.routers.categories import router as categories_router
+from app.routers.recurring import router as recurring_router
 from app.routers.statistics import router as statistics_router
 from app.routers.transactions import router as transactions_router
 from app.routers.users import router as users_router
@@ -14,4 +15,5 @@ __all__ = [
     "statistics_router",
     "wallets_router",
     "budgets_router",
+    "recurring_router",
 ]

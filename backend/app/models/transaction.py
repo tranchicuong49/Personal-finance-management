@@ -20,6 +20,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.category import Category
+    from app.models.recurring_transaction import RecurringTransaction
     from app.models.user import User
     from app.models.wallet import Wallet
 
@@ -53,6 +54,12 @@ class Transaction(Base):
     )
     category_id: Mapped[int] = mapped_column(Integer, nullable=False)
     wallet_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    recurring_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("recurring_transactions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     amount: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
     type: Mapped[str] = mapped_column(String(10), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -66,3 +73,7 @@ class Transaction(Base):
     user: Mapped["User"] = relationship("User")
     category: Mapped["Category"] = relationship("Category", overlaps="user")
     wallet: Mapped["Wallet | None"] = relationship("Wallet", overlaps="user,category")
+    recurring_rule: Mapped["RecurringTransaction | None"] = relationship(
+        "RecurringTransaction",
+        overlaps="user,category,wallet",
+    )

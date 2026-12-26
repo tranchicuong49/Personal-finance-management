@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.wallet import Wallet
@@ -71,7 +72,15 @@ def wallet_is_in_use(db: Session, wallet_id: int) -> bool:
             )
         )
     )
-    return (db.scalar(transfer_count_stmt) or 0) > 0
+    if (db.scalar(transfer_count_stmt) or 0) > 0:
+        return True
+
+    recurring_count_stmt = (
+        select(func.count())
+        .select_from(RecurringTransaction)
+        .where(RecurringTransaction.wallet_id == wallet_id)
+    )
+    return (db.scalar(recurring_count_stmt) or 0) > 0
 
 
 def _compute_wallet_net_changes(
