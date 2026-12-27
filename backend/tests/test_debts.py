@@ -1,7 +1,9 @@
-"""Kiểm thử nhóm Debt Management - UC-39: Create Debt."""
+"""Kiểm thử nhóm Debt Management - UC-39 & UC-40."""
 
 from datetime import date, timedelta
 from decimal import Decimal
+
+from app.models.debt import Debt, DebtPayment
 
 
 def test_create_debt_wallet_sync_overdue_and_stats_isolation_uc39(
@@ -222,3 +224,198 @@ def test_create_debt_validation_isolation_and_wallet_guard_uc39(
     for bad in invalid_payloads:
         r = client.post("/debts", headers=headers_a, json=bad)
         assert r.status_code == 422, bad
+
+
+def test_get_debts_summary_sorting_filters_and_isolation_uc40(
+    client,
+    db_session,
+    make_user_and_headers,
+):
+    """UC-40 (BR-01, BR-38): Tổng hợp Phải thu / Phải trả / Công nợ ròng trên dư nợ còn lại, sắp xếp ưu tiên quá hạn và lọc đa tiêu chí."""
+    # Guest chưa xác thực -> 401
+    assert client.get("/debts").status_code == 401
+
+    _, headers_a = make_user_and_headers("getd_a", "getda@example.com")
+    _, headers_b = make_user_and_headers("getd_b", "getdb@example.com")
+
+    # 1. Sổ nợ rỗng -> 200 OK, mọi chỉ số bằng 0 / 0.00
+    empty_resp = client.get("/debts", headers=headers_a)
+    assert empty_resp.status_code == 200
+    assert empty_resp.json() == {
+        "total": 0,
+        "ongoing_count": 0,
+        "settled_count": 0,
+        "overdue_count": 0,
+        "total_receivable": "0.00",
+        "total_payable": "0.00",
+        "net_debt_position": "0.00",
+        "items": [],
+    }
+
+    today = date.today()
+    ten_days_ago = (today - timedelta(days=10)).isoformat()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    next_week = (today + timedelta(days=7)).isoformat()
+
+    wallet_a = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "MBBank", "type": "bank", "initial_balance": "20000000.00"},
+    ).json()
+
+    # Tạo 4 khoản nợ cho User A:
+    # - d_future_borrow: Đi vay 2,000,000, hạn tuần sau (ongoing, chưa quá hạn)
+    # - d_overdue_lend: Cho vay 5,000,000 (sẽ giả lập đã thu 1,500,000 -> còn phải thu 3,500,000), hạn hôm qua (QUÁ HẠN!)
+    # - d_no_due_lend: Cho vay 1,000,000, không có hạn trả (ongoing)
+    # - d_settled_lend: Cho vay 4,000,000 đã tất toán xong (status='settled', không được tính vào total_receivable hay overdue)
+    d_future_borrow = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Ngân hàng bạn bè",
+            "type": "borrow",
+            "principal_amount": "2000000.00",
+            "wallet_id": wallet_a["id"],
+            "start_date": ten_days_ago,
+            "due_date": next_week,
+            "description": "Vay ngắn hạn",
+        },
+    ).json()
+    d_overdue_lend = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Nguyễn Quốc Bảo",
+            "type": "lend",
+            "principal_amount": "5000000.00",
+            "wallet_id": wallet_a["id"],
+            "start_date": ten_days_ago,
+            "due_date": yesterday,
+            "description": "Ứng tiền dự án 50%",
+        },
+    ).json()
+    d_no_due_lend = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Lê Thu Hà",
+            "type": "lend",
+            "principal_amount": "1000000.00",
+            "start_date": today.isoformat(),
+        },
+    ).json()
+    d_settled_lend = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Phạm Văn Cũ",
+            "type": "lend",
+            "principal_amount": "4000000.00",
+            "start_date": ten_days_ago,
+            "due_date": yesterday,
+        },
+    ).json()
+
+    # Giả lập lịch sử thanh toán trong DB để kiểm chứng công thức tổng hợp remaining_amount:
+    # - d_overdue_lend: đã trả 1,500,000 -> còn phải thu 3,500,000 (30.00%)
+    # - d_settled_lend: đã trả đủ 4,000,000 và status = 'settled'
+    overdue_obj = db_session.get(Debt, d_overdue_lend["id"])
+    settled_obj = db_session.get(Debt, d_settled_lend["id"])
+    assert overdue_obj is not None and settled_obj is not None
+    db_session.add(
+        DebtPayment(
+            debt_id=overdue_obj.id,
+            user_id=overdue_obj.user_id,
+            amount=Decimal("1500000.00"),
+            payment_date=today,
+        )
+    )
+    db_session.add(
+        DebtPayment(
+            debt_id=settled_obj.id,
+            user_id=settled_obj.user_id,
+            amount=Decimal("4000000.00"),
+            payment_date=today,
+        )
+    )
+    settled_obj.status = "settled"
+    db_session.commit()
+
+    # Tạo khoản nợ nhiễu của User B (không được cộng lẫn sang User A)
+    client.post(
+        "/debts",
+        headers=headers_b,
+        json={
+            "person_name": "Đối tác riêng User B",
+            "type": "lend",
+            "principal_amount": "88000000.00",
+            "start_date": ten_days_ago,
+            "due_date": yesterday,
+        },
+    )
+
+    # 2. Kiểm tra GET /debts toàn bộ của User A:
+    # - total_receivable = 3,500,000 (Bảo) + 1,000,000 (Hà) = 4,500,000.00 (không cộng 4tr đã settled!)
+    # - total_payable = 2,000,000.00
+    # - net_debt_position = 4,500,000 - 2,000,000 = +2,500,000.00
+    # - Thứ tự sắp xếp: Quá hạn (Bảo) -> Hạn tuần sau (borrow) -> Không hạn (Hà) -> Đã tất toán (Cũ)
+    all_debts = client.get("/debts", headers=headers_a).json()
+    assert all_debts["total"] == 4
+    assert all_debts["ongoing_count"] == 3
+    assert all_debts["settled_count"] == 1
+    assert all_debts["overdue_count"] == 1
+    assert Decimal(all_debts["total_receivable"]) == Decimal("4500000.00")
+    assert Decimal(all_debts["total_payable"]) == Decimal("2000000.00")
+    assert Decimal(all_debts["net_debt_position"]) == Decimal("2500000.00")
+
+    assert [item["id"] for item in all_debts["items"]] == [
+        d_overdue_lend["id"],
+        d_future_borrow["id"],
+        d_no_due_lend["id"],
+        d_settled_lend["id"],
+    ]
+    assert Decimal(all_debts["items"][0]["paid_amount"]) == Decimal("1500000.00")
+    assert Decimal(all_debts["items"][0]["remaining_amount"]) == Decimal("3500000.00")
+    assert Decimal(all_debts["items"][0]["progress_percentage"]) == Decimal("30.00")
+
+    # 3. Bộ lọc: is_overdue=true chỉ lấy đúng khoản đang ongoing bị quá hạn (loại trừ khoản đã settled dù due_date hôm qua!)
+    overdue_only = client.get(
+        "/debts",
+        headers=headers_a,
+        params={"is_overdue": "true"},
+    ).json()
+    assert overdue_only["total"] == 1
+    assert overdue_only["items"][0]["id"] == d_overdue_lend["id"]
+
+    # Bộ lọc tìm kiếm từ khóa tiếng Việt không phân biệt hoa/thường & ký tự % trên person_name / description
+    kw_person = client.get(
+        "/debts",
+        headers=headers_a,
+        params={"keyword": "  quốc bảo  "},
+    ).json()
+    assert kw_person["total"] == 1
+    assert kw_person["items"][0]["id"] == d_overdue_lend["id"]
+
+    kw_pct = client.get(
+        "/debts",
+        headers=headers_a,
+        params={"keyword": "50%"},
+    ).json()
+    assert kw_pct["total"] == 1
+    assert kw_pct["items"][0]["id"] == d_overdue_lend["id"]
+
+    # Bộ lọc theo status=settled và wallet_id
+    settled_only = client.get(
+        "/debts",
+        headers=headers_a,
+        params={"status": "settled"},
+    ).json()
+    assert settled_only["total"] == 1
+    assert settled_only["items"][0]["id"] == d_settled_lend["id"]
+
+    by_wallet = client.get(
+        "/debts",
+        headers=headers_a,
+        params={"wallet_id": wallet_a["id"]},
+    ).json()
+    assert by_wallet["total"] == 2

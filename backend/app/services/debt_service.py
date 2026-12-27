@@ -1,16 +1,23 @@
-"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39)."""
+"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40)."""
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.debt import Debt
+from app.models.debt import Debt, DebtPayment
 from app.models.user import User
 from app.models.wallet import Wallet
-from app.schemas.debt import DebtCreate, DebtResponse
+from app.schemas.debt import (
+    DebtCreate,
+    DebtListResponse,
+    DebtResponse,
+    DebtStatus,
+    DebtType,
+)
 
 TWO_PLACES = Decimal("0.01")
 ZERO_DECIMAL = Decimal("0.00")
@@ -120,3 +127,144 @@ def create_debt(
 
     db.refresh(debt)
     return _build_debt_response(debt, paid_amount=ZERO_DECIMAL)
+
+
+def _escape_like_pattern(raw_keyword: str) -> str:
+    """Escape các ký tự đại diện SQL LIKE (\\, %, _) để tìm kiếm chuỗi nguyên bản."""
+    return (
+        raw_keyword.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+def get_debts(
+    db: Session,
+    current_user: User,
+    *,
+    debt_type: DebtType | None = None,
+    status_filter: DebtStatus | None = None,
+    is_overdue: bool | None = None,
+    wallet_id: int | None = None,
+    keyword: str | None = None,
+) -> DebtListResponse:
+    """Lấy danh sách sổ nợ kèm tổng hợp Phải thu, Phải trả, Dư nợ ròng không bị N+1 query (UC-40)."""
+    today = date.today()
+    conditions: list[Any] = [Debt.user_id == current_user.id]
+
+    if debt_type is not None:
+        conditions.append(Debt.type == debt_type)
+    if status_filter is not None:
+        conditions.append(Debt.status == status_filter)
+    if wallet_id is not None:
+        conditions.append(Debt.wallet_id == wallet_id)
+    if is_overdue is True:
+        conditions.append(Debt.status == "ongoing")
+        conditions.append(Debt.due_date.is_not(None))
+        conditions.append(Debt.due_date < today)
+    elif is_overdue is False:
+        conditions.append(
+            or_(
+                Debt.status != "ongoing",
+                Debt.due_date.is_(None),
+                Debt.due_date >= today,
+            )
+        )
+    if keyword is not None:
+        cleaned_kw = keyword.strip()
+        if cleaned_kw:
+            escaped = _escape_like_pattern(cleaned_kw)
+            pattern = f"%{escaped}%"
+            conditions.append(
+                or_(
+                    Debt.person_name.ilike(pattern, escape="\\"),
+                    Debt.description.ilike(pattern, escape="\\"),
+                )
+            )
+
+    # Sắp xếp ưu tiên: ongoing lên trước settled -> có hạn trả (quá hạn/gần nhất) lên trước không hạn -> mới nhất
+    status_rank = case((Debt.status == "ongoing", 0), else_=1)
+    due_null_rank = case((Debt.due_date.is_(None), 1), else_=0)
+
+    stmt = (
+        select(Debt)
+        .where(*conditions)
+        .order_by(
+            status_rank.asc(),
+            due_null_rank.asc(),
+            Debt.due_date.asc(),
+            Debt.start_date.desc(),
+            Debt.id.desc(),
+        )
+    )
+    debts = list(db.scalars(stmt).all())
+
+    if not debts:
+        return DebtListResponse(
+            total=0,
+            ongoing_count=0,
+            settled_count=0,
+            overdue_count=0,
+            total_receivable=ZERO_DECIMAL,
+            total_payable=ZERO_DECIMAL,
+            net_debt_position=ZERO_DECIMAL,
+            items=[],
+        )
+
+    debt_ids = [d.id for d in debts]
+    paid_stmt = (
+        select(
+            DebtPayment.debt_id,
+            func.coalesce(func.sum(DebtPayment.amount), 0),
+        )
+        .where(
+            DebtPayment.user_id == current_user.id,
+            DebtPayment.debt_id.in_(debt_ids),
+        )
+        .group_by(DebtPayment.debt_id)
+    )
+    paid_map: dict[int, Decimal] = {
+        d_id: _quantize_decimal(total_paid)
+        for d_id, total_paid in db.execute(paid_stmt).all()
+    }
+
+    items: list[DebtResponse] = []
+    ongoing_count = 0
+    settled_count = 0
+    overdue_count = 0
+    total_receivable = ZERO_DECIMAL
+    total_payable = ZERO_DECIMAL
+
+    for debt in debts:
+        paid_val = paid_map.get(debt.id, ZERO_DECIMAL)
+        item = _build_debt_response(debt, paid_amount=paid_val)
+        items.append(item)
+
+        if item.status == "ongoing":
+            ongoing_count += 1
+            if item.type == "lend":
+                total_receivable = _quantize_decimal(
+                    total_receivable + item.remaining_amount
+                )
+            else:
+                total_payable = _quantize_decimal(
+                    total_payable + item.remaining_amount
+                )
+        else:
+            settled_count += 1
+
+        if item.is_overdue:
+            overdue_count += 1
+
+    net_position = _quantize_decimal(total_receivable - total_payable)
+
+    return DebtListResponse(
+        total=len(items),
+        ongoing_count=ongoing_count,
+        settled_count=settled_count,
+        overdue_count=overdue_count,
+        total_receivable=total_receivable,
+        total_payable=total_payable,
+        net_debt_position=net_position,
+        items=items,
+    )

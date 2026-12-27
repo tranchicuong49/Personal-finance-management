@@ -1,19 +1,53 @@
-"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39)."""
+"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40)."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.debt import DebtCreate, DebtResponse
+from app.schemas.debt import (
+    DebtCreate,
+    DebtListResponse,
+    DebtResponse,
+    DebtStatus,
+    DebtType,
+)
 from app.services.debt_service import (
     DebtInvalidDateRangeError,
     DebtWalletNotFoundError,
     create_debt,
+    get_debts,
 )
 
 router = APIRouter(prefix="/debts", tags=["Debts"])
+
+
+@router.get(
+    "",
+    response_model=DebtListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem danh sách Sổ nợ và tổng hợp Phải thu / Phải trả (UC-40)",
+)
+def list_user_debts(
+    type: DebtType | None = Query(default=None),
+    status: DebtStatus | None = Query(default=None),
+    is_overdue: bool | None = Query(default=None),
+    wallet_id: int | None = Query(default=None),
+    keyword: str | None = Query(default=None, max_length=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DebtListResponse:
+    """Lấy danh sách các khoản Đi vay / Cho vay kèm tổng hợp dư nợ còn phải thu, phải trả và công nợ ròng."""
+    return get_debts(
+        db,
+        current_user,
+        debt_type=type,
+        status_filter=status,
+        is_overdue=is_overdue,
+        wallet_id=wallet_id,
+        keyword=keyword,
+    )
 
 
 @router.post(

@@ -1,4 +1,4 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho Sổ nợ - Debt (UC-39)."""
+"""Định nghĩa dữ liệu tạo mới và phản hồi cho Sổ nợ - Debt (UC-39, UC-40)."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -73,3 +73,16 @@ class DebtResponse(BaseModel):
     status: DebtStatus
     is_overdue: bool
     created_at: datetime
+
+
+class DebtListResponse(BaseModel):
+    """Schema phản hồi danh sách Sổ nợ kèm tổng hợp Phải thu, Phải trả và Công nợ ròng (UC-40)."""
+
+    total: int
+    ongoing_count: int
+    settled_count: int
+    overdue_count: int
+    total_receivable: Decimal
+    total_payable: Decimal
+    net_debt_position: Decimal
+    items: list[DebtResponse]

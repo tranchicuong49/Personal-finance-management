@@ -30,6 +30,7 @@ from app.services.debt_service import (
     DebtInvalidDateRangeError,
     DebtWalletNotFoundError,
     create_debt,
+    get_debts,
 )
 from app.services.recurring_service import (
     RecurringCategoryNotFoundError,
@@ -157,4 +158,5 @@ __all__ = [
     "DebtInvalidDateRangeError",
     "DebtWalletNotFoundError",
     "create_debt",
+    "get_debts",
 ]
