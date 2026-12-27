@@ -1,6 +1,7 @@
-"""Xử lý nghiệp vụ quản lý các mẫu giao dịch định kỳ tự động (UC-33, UC-34)."""
+"""Xử lý nghiệp vụ quản lý các mẫu giao dịch định kỳ tự động (UC-33 -> UC-35)."""
 
-from datetime import date
+import calendar
+from datetime import date, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -15,6 +16,7 @@ from app.schemas.recurring import (
     RecurringFrequency,
     RecurringListResponse,
     RecurringResponse,
+    RecurringUpdate,
 )
 from app.services.category_service import get_category_by_id
 
@@ -33,6 +35,63 @@ class RecurringCategoryTypeMismatchError(Exception):
 
 class RecurringWalletNotFoundError(Exception):
     """Ngoại lệ phát sinh khi ví không tồn tại hoặc không thuộc về user (BR-01, BR-11)."""
+
+
+class RecurringRuleExpiredError(Exception):
+    """Ngoại lệ phát sinh khi kích hoạt lại mẫu định kỳ đã vượt quá ngày kết thúc end_date (BR-31)."""
+
+
+def advance_date_by_frequency(
+    current_date: date,
+    frequency: str,
+    *,
+    anchor_day: int | None = None,
+) -> date:
+    """Tịnh tiến ngày chạy kế tiếp theo đúng lịch dương (giữ mốc ngày cuối tháng / năm nhuận)."""
+    if frequency == "daily":
+        return current_date + timedelta(days=1)
+    if frequency == "weekly":
+        return current_date + timedelta(days=7)
+    if frequency == "monthly":
+        if current_date.month == 12:
+            next_year, next_month = current_date.year + 1, 1
+        else:
+            next_year, next_month = current_date.year, current_date.month + 1
+        target_day = anchor_day if anchor_day is not None else current_date.day
+        clamped_day = min(target_day, calendar.monthrange(next_year, next_month)[1])
+        return date(next_year, next_month, clamped_day)
+    if frequency == "yearly":
+        next_year = current_date.year + 1
+        target_month = current_date.month
+        target_day = anchor_day if anchor_day is not None else current_date.day
+        clamped_day = min(target_day, calendar.monthrange(next_year, target_month)[1])
+        return date(next_year, target_month, clamped_day)
+    raise ValueError(f"Chu kỳ không hợp lệ: {frequency}")
+
+
+def _fast_forward_next_run_date_for_reactivation(
+    next_run_date: date,
+    *,
+    start_date: date,
+    end_date: date | None,
+    frequency: str,
+    reference_today: date | None = None,
+) -> date:
+    """Đẩy next_run_date từ quá khứ lên kỳ >= hôm nay khi bật lại lịch đã tạm dừng để không trừ bù kỳ nghỉ."""
+    today = reference_today or date.today()
+    candidate = next_run_date
+    anchor_day = start_date.day
+    while candidate < today:
+        candidate = advance_date_by_frequency(
+            candidate,
+            frequency,
+            anchor_day=anchor_day,
+        )
+    if end_date is not None and candidate > end_date:
+        raise RecurringRuleExpiredError(
+            "Mẫu định kỳ đã quá ngày kết thúc (end_date); hãy gia hạn end_date trước khi bật lại"
+        )
+    return candidate
 
 
 def _verify_user_wallet(
@@ -159,3 +218,128 @@ def get_recurring_rule_by_id(
         RecurringTransaction.user_id == current_user.id,
     )
     return db.scalars(stmt).first()
+
+
+def update_recurring_rule(
+    db: Session,
+    current_user: User,
+    recurring_id: int,
+    data: RecurringUpdate,
+) -> RecurringTransaction | None:
+    """Cập nhật thông số hoặc bật/tắt trạng thái của mẫu giao dịch định kỳ (UC-35)."""
+    rule = get_recurring_rule_by_id(db, current_user, recurring_id)
+    if rule is None:
+        return None
+
+    updates = data.model_dump(exclude_unset=True)
+    new_category_id = updates.get("category_id", rule.category_id)
+    new_type = updates.get("type", rule.type)
+    new_frequency = updates.get("frequency", rule.frequency)
+    new_end_date = updates.get("end_date", rule.end_date)
+
+    if new_end_date is not None and new_end_date < rule.start_date:
+        raise RecurringInvalidDateRangeError("end_date không được nhỏ hơn start_date")
+
+    if "next_run_date" in updates:
+        explicit_next = updates["next_run_date"]
+        if explicit_next < rule.start_date:
+            raise RecurringInvalidDateRangeError(
+                "next_run_date không được nhỏ hơn start_date"
+            )
+        if new_end_date is not None and explicit_next > new_end_date:
+            raise RecurringInvalidDateRangeError(
+                "next_run_date không được lớn hơn end_date"
+            )
+
+    if "category_id" in updates or "type" in updates:
+        category = get_category_by_id(db, current_user, new_category_id)
+        if category is None:
+            raise RecurringCategoryNotFoundError("Không tìm thấy danh mục")
+        if category.type != new_type:
+            raise RecurringCategoryTypeMismatchError(
+                "Loại giao dịch định kỳ không khớp với loại danh mục"
+            )
+
+    if "wallet_id" in updates:
+        _verify_user_wallet(db, current_user, updates["wallet_id"])
+
+    was_inactive = not rule.is_active
+    activating_now = was_inactive and updates.get("is_active") is True
+    if activating_now and "next_run_date" not in updates:
+        updates["next_run_date"] = _fast_forward_next_run_date_for_reactivation(
+            rule.next_run_date,
+            start_date=rule.start_date,
+            end_date=new_end_date,
+            frequency=new_frequency,
+        )
+    elif (
+        rule.is_active
+        and updates.get("is_active", True)
+        and "end_date" in updates
+        and new_end_date is not None
+        and updates.get("next_run_date", rule.next_run_date) > new_end_date
+    ):
+        # Nếu hạ end_date xuống trước next_run_date hiện tại của lịch đang chạy, tự động ngắt kích hoạt
+        updates["is_active"] = False
+
+    for field_name, value in updates.items():
+        setattr(rule, field_name, value)
+
+    db.add(rule)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "wallet_id" in updates and updates["wallet_id"] is not None:
+            _verify_user_wallet(db, current_user, updates["wallet_id"])
+        latest_cat = get_category_by_id(db, current_user, new_category_id)
+        if latest_cat is not None and latest_cat.type != new_type:
+            raise RecurringCategoryTypeMismatchError(
+                "Loại giao dịch định kỳ không khớp với loại danh mục"
+            ) from exc
+        raise RecurringCategoryNotFoundError("Không tìm thấy danh mục") from exc
+
+    db.refresh(rule)
+    return rule
+
+
+def toggle_recurring_rule(
+    db: Session,
+    current_user: User,
+    recurring_id: int,
+) -> RecurringTransaction | None:
+    """Đảo trạng thái Bật <-> Tắt (is_active) của mẫu định kỳ, tự động trượt ngày nếu bật lại từ quá khứ (UC-35)."""
+    rule = get_recurring_rule_by_id(db, current_user, recurring_id)
+    if rule is None:
+        return None
+
+    if rule.is_active:
+        rule.is_active = False
+    else:
+        rule.next_run_date = _fast_forward_next_run_date_for_reactivation(
+            rule.next_run_date,
+            start_date=rule.start_date,
+            end_date=rule.end_date,
+            frequency=rule.frequency,
+        )
+        rule.is_active = True
+
+    db.add(rule)
+    db.commit()
+    db.refresh(rule)
+    return rule
+
+
+def delete_recurring_rule(
+    db: Session,
+    current_user: User,
+    recurring_id: int,
+) -> bool:
+    """Xóa vĩnh viễn mẫu định kỳ nhưng vẫn giữ nguyên toàn bộ giao dịch thực tế đã sinh trước đó (UC-35 / BR-33)."""
+    rule = get_recurring_rule_by_id(db, current_user, recurring_id)
+    if rule is None:
+        return False
+
+    db.delete(rule)
+    db.commit()
+    return True

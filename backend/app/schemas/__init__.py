@@ -11,6 +11,7 @@ from app.schemas.recurring import (
     RecurringFrequency,
     RecurringListResponse,
     RecurringResponse,
+    RecurringUpdate,
 )
 from app.schemas.statistics import (
     BalanceResponse,
@@ -90,6 +91,7 @@ __all__ = [
     "MonthlyBudgetListResponse",
     "RecurringFrequency",
     "RecurringCreate",
+    "RecurringUpdate",
     "RecurringResponse",
     "RecurringListResponse",
 ]

@@ -1,10 +1,10 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho RecurringTransaction (UC-33, UC-34)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho RecurringTransaction (UC-33 -> UC-35)."""
 
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 RecurringFrequency = Literal["daily", "weekly", "monthly", "yearly"]
 
@@ -39,6 +39,52 @@ class RecurringCreate(BaseModel):
     @classmethod
     def normalize_description(cls, value: str | None) -> str | None:
         return _normalize_description(value)
+
+
+class RecurringUpdate(BaseModel):
+    """Schema nhận dữ liệu cập nhật hoặc bật/tắt mẫu giao dịch định kỳ (UC-35)."""
+
+    category_id: int | None = Field(default=None, gt=0)
+    wallet_id: int | None = Field(default=None, gt=0)
+    amount: Decimal | None = Field(
+        default=None,
+        gt=Decimal("0"),
+        lt=Decimal("10000000000000"),
+        max_digits=15,
+        decimal_places=2,
+    )
+    type: Literal["income", "expense"] | None = None
+    description: str | None = None
+    frequency: RecurringFrequency | None = None
+    next_run_date: date | None = None
+    end_date: date | None = None
+    is_active: bool | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("description")
+    @classmethod
+    def normalize_description(cls, value: str | None) -> str | None:
+        return _normalize_description(value)
+
+    @model_validator(mode="after")
+    def validate_fields(self) -> "RecurringUpdate":
+        if not self.model_fields_set:
+            raise ValueError("Phải gửi ít nhất một trường để cập nhật")
+        for required_if_set in (
+            "category_id",
+            "amount",
+            "type",
+            "frequency",
+            "next_run_date",
+            "is_active",
+        ):
+            if (
+                required_if_set in self.model_fields_set
+                and getattr(self, required_if_set) is None
+            ):
+                raise ValueError(f"Trường '{required_if_set}' không được là null")
+        return self
 
 
 class RecurringResponse(BaseModel):

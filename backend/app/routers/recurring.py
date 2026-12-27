@@ -1,4 +1,4 @@
-"""API quản lý giao dịch định kỳ tự động của người dùng (UC-33, UC-34)."""
+"""API quản lý giao dịch định kỳ tự động của người dùng (UC-33 -> UC-35)."""
 
 from typing import Literal
 
@@ -13,15 +13,20 @@ from app.schemas.recurring import (
     RecurringFrequency,
     RecurringListResponse,
     RecurringResponse,
+    RecurringUpdate,
 )
 from app.services.recurring_service import (
     RecurringCategoryNotFoundError,
     RecurringCategoryTypeMismatchError,
     RecurringInvalidDateRangeError,
+    RecurringRuleExpiredError,
     RecurringWalletNotFoundError,
     create_recurring_rule,
+    delete_recurring_rule,
     get_recurring_rule_by_id,
     get_recurring_rules,
+    toggle_recurring_rule,
+    update_recurring_rule,
 )
 
 router = APIRouter(prefix="/recurring", tags=["Recurring Transactions"])
@@ -52,27 +57,6 @@ def list_user_recurring_rules(
     )
 
 
-@router.get(
-    "/{recurring_id}",
-    response_model=RecurringResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Xem chi tiết một mẫu giao dịch định kỳ (UC-34)",
-)
-def read_user_recurring_rule(
-    recurring_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> RecurringResponse:
-    """Xem thông tin chi tiết một mẫu giao dịch định kỳ thuộc về người dùng đang đăng nhập."""
-    rule = get_recurring_rule_by_id(db, current_user, recurring_id)
-    if rule is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy mẫu giao dịch định kỳ",
-        )
-    return RecurringResponse.model_validate(rule)
-
-
 @router.post(
     "",
     response_model=RecurringResponse,
@@ -101,3 +85,110 @@ def create_user_recurring_rule(
             detail=str(exc),
         ) from exc
     return RecurringResponse.model_validate(rule)
+
+
+@router.post(
+    "/{recurring_id}/toggle",
+    response_model=RecurringResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Bật / Tắt nhanh trạng thái hoạt động của mẫu định kỳ (UC-35)",
+)
+def toggle_user_recurring_rule(
+    recurring_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RecurringResponse:
+    """Gạt công tắc Tạm dừng <-> Kích hoạt lại mẫu định kỳ (tự động trượt next_run_date nếu bật lại từ quá khứ)."""
+    try:
+        rule = toggle_recurring_rule(db, current_user, recurring_id)
+    except RecurringRuleExpiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    if rule is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy mẫu giao dịch định kỳ",
+        )
+    return RecurringResponse.model_validate(rule)
+
+
+@router.get(
+    "/{recurring_id}",
+    response_model=RecurringResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem chi tiết một mẫu giao dịch định kỳ (UC-34)",
+)
+def read_user_recurring_rule(
+    recurring_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RecurringResponse:
+    """Xem thông tin chi tiết một mẫu giao dịch định kỳ thuộc về người dùng đang đăng nhập."""
+    rule = get_recurring_rule_by_id(db, current_user, recurring_id)
+    if rule is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy mẫu giao dịch định kỳ",
+        )
+    return RecurringResponse.model_validate(rule)
+
+
+@router.patch(
+    "/{recurring_id}",
+    response_model=RecurringResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật thông tin hoặc bật/tắt mẫu giao dịch định kỳ (UC-35)",
+)
+def update_user_recurring_rule(
+    recurring_id: int,
+    data: RecurringUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RecurringResponse:
+    """Chỉnh sửa số tiền, danh mục, ví, chu kỳ, ngày kết thúc hoặc trạng thái của mẫu định kỳ."""
+    try:
+        rule = update_recurring_rule(db, current_user, recurring_id, data)
+    except (
+        RecurringInvalidDateRangeError,
+        RecurringCategoryTypeMismatchError,
+        RecurringRuleExpiredError,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except (RecurringCategoryNotFoundError, RecurringWalletNotFoundError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    if rule is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy mẫu giao dịch định kỳ",
+        )
+    return RecurringResponse.model_validate(rule)
+
+
+@router.delete(
+    "/{recurring_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa mẫu giao dịch định kỳ (giữ nguyên giao dịch lịch sử, UC-35)",
+)
+def delete_user_recurring_rule(
+    recurring_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Xóa vĩnh viễn mẫu định kỳ; các giao dịch đã từng sinh ra vẫn được bảo toàn (ON DELETE SET NULL)."""
+    deleted = delete_recurring_rule(db, current_user, recurring_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy mẫu giao dịch định kỳ",
+        )
+    return None

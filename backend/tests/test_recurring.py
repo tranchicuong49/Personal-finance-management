@@ -1,9 +1,11 @@
-"""Kiểm thử nhóm Recurring Transactions - UC-33 & UC-34."""
+"""Kiểm thử nhóm Recurring Transactions - UC-33 -> UC-35."""
 
 from datetime import date, timedelta
 from decimal import Decimal
 
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.transaction import Transaction
+from app.services.recurring_service import advance_date_by_frequency
 
 
 def test_create_recurring_rule_success_and_template_isolation_uc33(
@@ -395,3 +397,285 @@ def test_get_recurring_rules_sorting_filters_and_isolation_uc34(
 
     assert client.get(f"/recurring/{r_b['id']}", headers=headers_a).status_code == 404
     assert client.get("/recurring/999999", headers=headers_a).status_code == 404
+
+
+def test_toggle_recurring_rule_fast_forward_and_expiry_uc35(
+    client,
+    make_user_and_headers,
+):
+    """UC-35 (BR-01, BR-31): Toggle Tắt/Bật công tắc, tự trượt next_run_date khỏi quá khứ để không trừ bù kỳ nghỉ và chặn bật lịch hết hạn."""
+    # Kiểm thử toán học lịch dương trên ngày biên tháng 31 -> 28/2 -> 31/3 và năm nhuận 29/2
+    feb_28 = advance_date_by_frequency(date(2026, 1, 31), "monthly", anchor_day=31)
+    assert feb_28 == date(2026, 2, 28)
+    mar_31 = advance_date_by_frequency(feb_28, "monthly", anchor_day=31)
+    assert mar_31 == date(2026, 3, 31)
+    non_leap = advance_date_by_frequency(date(2024, 2, 29), "yearly", anchor_day=29)
+    assert non_leap == date(2025, 2, 28)
+
+    _, headers_a = make_user_and_headers("tog_a", "toga@example.com")
+    _, headers_b = make_user_and_headers("tog_b", "togb@example.com")
+
+    cat_gym = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Thẻ tập Gym", "type": "expense"},
+    ).json()
+
+    today = date.today()
+    past_start = (today - timedelta(days=45)).isoformat()
+    past_end = (today - timedelta(days=5)).isoformat()
+
+    # 1. Tạo lịch tập Gym hằng tuần có start_date từ 45 ngày trước -> ban đầu next_run_date ở quá khứ
+    gym_rule = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_gym["id"],
+            "amount": "400000.00",
+            "type": "expense",
+            "description": "Đóng phí Gym",
+            "frequency": "weekly",
+            "start_date": past_start,
+        },
+    ).json()
+
+    # Guest chưa xác thực -> 401; User B toggle lịch của User A -> 404
+    assert client.post(f"/recurring/{gym_rule['id']}/toggle").status_code == 401
+    assert (
+        client.post(f"/recurring/{gym_rule['id']}/toggle", headers=headers_b).status_code
+        == 404
+    )
+
+    # Toggle lần 1: Bật -> Tắt (Tạm dừng)
+    paused = client.post(
+        f"/recurring/{gym_rule['id']}/toggle",
+        headers=headers_a,
+    )
+    assert paused.status_code == 200
+    assert paused.json()["is_active"] is False
+
+    # Khi đang tạm dừng, due_count phải bằng 0 dù next_run_date cũ nằm ở quá khứ
+    assert client.get("/recurring", headers=headers_a).json()["due_count"] == 0
+
+    # Toggle lần 2: Tắt -> Bật (Kích hoạt lại): next_run_date tự động tịnh tiến lên >= today (không trừ bù 45 ngày nghỉ!)
+    resumed = client.post(
+        f"/recurring/{gym_rule['id']}/toggle",
+        headers=headers_a,
+    )
+    assert resumed.status_code == 200
+    resumed_body = resumed.json()
+    assert resumed_body["is_active"] is True
+    resumed_next_date = date.fromisoformat(resumed_body["next_run_date"])
+    assert resumed_next_date >= today
+    assert resumed_next_date < today + timedelta(days=7)
+
+    # 2. Tạo một lịch có end_date đã qua trong quá khứ -> Tắt rồi cố Bật lại phải bị chặn 400 Bad Request
+    expired_rule = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_gym["id"],
+            "amount": "150000.00",
+            "type": "expense",
+            "frequency": "weekly",
+            "start_date": past_start,
+            "end_date": past_end,
+        },
+    ).json()
+    assert (
+        client.post(
+            f"/recurring/{expired_rule['id']}/toggle", headers=headers_a
+        ).json()["is_active"]
+        is False
+    )
+
+    reactivate_expired = client.post(
+        f"/recurring/{expired_rule['id']}/toggle",
+        headers=headers_a,
+    )
+    assert reactivate_expired.status_code == 400
+
+    # Gia hạn end_date sang năm sau đồng thời bật lại qua PATCH -> 200 OK!
+    extend_and_enable = client.patch(
+        f"/recurring/{expired_rule['id']}",
+        headers=headers_a,
+        json={
+            "end_date": (today + timedelta(days=90)).isoformat(),
+            "is_active": True,
+        },
+    )
+    assert extend_and_enable.status_code == 200
+    assert extend_and_enable.json()["is_active"] is True
+    assert date.fromisoformat(extend_and_enable.json()["next_run_date"]) >= today
+
+
+def test_update_and_delete_recurring_rule_preserves_history_uc35(
+    client,
+    db_session,
+    make_user_and_headers,
+):
+    """UC-35 (BR-01, BR-11, BR-31, BR-33): Cập nhật thông số mẫu định kỳ và xóa mẫu vẫn giữ nguyên giao dịch lịch sử (SET NULL)."""
+    _, headers_a = make_user_and_headers("updr_a", "updra@example.com")
+    _, headers_b = make_user_and_headers("updr_b", "updrb@example.com")
+
+    cat_exp = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Tiền trọ", "type": "expense"},
+    ).json()
+    cat_inc = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Tiền cho thuê", "type": "income"},
+    ).json()
+    cat_unused = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Gói thử nghiệm", "type": "expense"},
+    ).json()
+    wallet_a = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "TPBank", "type": "bank"},
+    ).json()
+    wallet_b = client.post(
+        "/wallets",
+        headers=headers_b,
+        json={"name": "Ví User B", "type": "bank"},
+    ).json()
+
+    rule = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_exp["id"],
+            "wallet_id": wallet_a["id"],
+            "amount": "4000000.00",
+            "type": "expense",
+            "description": "Tiền phòng cũ",
+            "frequency": "monthly",
+            "start_date": "2026-12-01",
+            "end_date": "2027-06-01",
+        },
+    ).json()
+
+    # 1. Cập nhật tăng tiền, đổi đồng thời category + type sang income, gỡ ví về None và gỡ end_date thành vô thời hạn
+    upd_resp = client.patch(
+        f"/recurring/{rule['id']}",
+        headers=headers_a,
+        json={
+            "category_id": cat_inc["id"],
+            "type": "income",
+            "wallet_id": None,
+            "amount": "4500000.00",
+            "description": "  Cho thuê lại phòng  ",
+            "frequency": "yearly",
+            "end_date": None,
+        },
+    )
+    assert upd_resp.status_code == 200
+    upd = upd_resp.json()
+    assert upd["category_id"] == cat_inc["id"]
+    assert upd["type"] == "income"
+    assert upd["wallet_id"] is None
+    assert Decimal(upd["amount"]) == Decimal("4500000.00")
+    assert upd["description"] == "Cho thuê lại phòng"
+    assert upd["frequency"] == "yearly"
+    assert upd["end_date"] is None
+
+    # 2. Kiểm tra lỗi nghiệp vụ khi PATCH: lệch loại category (400), end_date < start_date (400), ví User B (404), body rỗng (422)
+    assert (
+        client.patch(
+            f"/recurring/{rule['id']}",
+            headers=headers_a,
+            json={"type": "expense"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/recurring/{rule['id']}",
+            headers=headers_a,
+            json={"end_date": "2026-11-01"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/recurring/{rule['id']}",
+            headers=headers_a,
+            json={"wallet_id": wallet_b["id"]},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.patch(f"/recurring/{rule['id']}", headers=headers_a, json={}).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/recurring/{rule['id']}", headers=headers_b, json={"amount": "1000"}
+        ).status_code
+        == 404
+    )
+
+    # 3. BR-33: Giả lập 1 giao dịch lịch sử đã từng được sinh từ rule này (gắn recurring_id = rule['id'])
+    tx_resp = client.post(
+        "/transactions",
+        headers=headers_a,
+        json={
+            "category_id": cat_inc["id"],
+            "amount": "4500000.00",
+            "type": "income",
+            "description": "Kỳ thu đầu tiên",
+            "transaction_date": "2026-12-01",
+        },
+    ).json()
+    tx_obj = db_session.get(Transaction, tx_resp["id"])
+    assert tx_obj is not None
+    tx_obj.recurring_id = rule["id"]
+    db_session.commit()
+
+    assert (
+        client.get(f"/transactions/{tx_resp['id']}", headers=headers_a).json()[
+            "recurring_id"
+        ]
+        == rule["id"]
+    )
+
+    # User B xóa -> 404; User A xóa mẫu định kỳ -> 204 No Content
+    assert client.delete(f"/recurring/{rule['id']}", headers=headers_b).status_code == 404
+    del_resp = client.delete(f"/recurring/{rule['id']}", headers=headers_a)
+    assert del_resp.status_code == 204
+    assert client.get(f"/recurring/{rule['id']}", headers=headers_a).status_code == 404
+
+    # Giao dịch lịch sử VẪN CÒN NGUYÊN VẸN và recurring_id tự động chuyển về None (ON DELETE SET NULL)!
+    preserved_tx = client.get(f"/transactions/{tx_resp['id']}", headers=headers_a)
+    assert preserved_tx.status_code == 200
+    assert Decimal(preserved_tx.json()["amount"]) == Decimal("4500000.00")
+    assert preserved_tx.json()["recurring_id"] is None
+
+    # 4. Xóa mẫu định kỳ trên danh mục rỗng cũng giải phóng luôn khóa xóa cho danh mục đó
+    temp_rule = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_unused["id"],
+            "amount": "50000.00",
+            "type": "expense",
+            "frequency": "monthly",
+            "start_date": "2027-01-01",
+        },
+    ).json()
+    assert (
+        client.delete(f"/categories/{cat_unused['id']}", headers=headers_a).status_code
+        == 409
+    )
+    assert (
+        client.delete(f"/recurring/{temp_rule['id']}", headers=headers_a).status_code
+        == 204
+    )
+    assert (
+        client.delete(f"/categories/{cat_unused['id']}", headers=headers_a).status_code
+        == 204
+    )
