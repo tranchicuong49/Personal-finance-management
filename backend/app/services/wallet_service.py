@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.debt import Debt, DebtPayment
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -80,7 +81,23 @@ def wallet_is_in_use(db: Session, wallet_id: int) -> bool:
         .select_from(RecurringTransaction)
         .where(RecurringTransaction.wallet_id == wallet_id)
     )
-    return (db.scalar(recurring_count_stmt) or 0) > 0
+    if (db.scalar(recurring_count_stmt) or 0) > 0:
+        return True
+
+    debt_count_stmt = (
+        select(func.count())
+        .select_from(Debt)
+        .where(Debt.wallet_id == wallet_id)
+    )
+    if (db.scalar(debt_count_stmt) or 0) > 0:
+        return True
+
+    debt_pay_count_stmt = (
+        select(func.count())
+        .select_from(DebtPayment)
+        .where(DebtPayment.wallet_id == wallet_id)
+    )
+    return (db.scalar(debt_pay_count_stmt) or 0) > 0
 
 
 def _compute_wallet_net_changes(
@@ -149,6 +166,64 @@ def _compute_wallet_net_changes(
     for w_id, total_in in db.execute(in_stmt).all():
         delta = _quantize_decimal(total_in)
         net_map[w_id] = _quantize_decimal(net_map.get(w_id, ZERO_DECIMAL) + delta)
+
+    # Biến động từ gốc Sổ nợ: Đi vay (borrow) nhận tiền vào ví (+), Cho vay (lend) xuất tiền khỏi ví (-)
+    debt_conditions: list[Any] = [
+        Debt.user_id == user_id,
+        Debt.wallet_id.is_not(None),
+    ]
+    if wallet_ids is not None:
+        debt_conditions.append(Debt.wallet_id.in_(wallet_ids))
+
+    debt_stmt = (
+        select(
+            Debt.wallet_id,
+            Debt.type,
+            func.coalesce(func.sum(Debt.principal_amount), 0),
+        )
+        .where(*debt_conditions)
+        .group_by(Debt.wallet_id, Debt.type)
+    )
+    for w_id, debt_type, total_principal in db.execute(debt_stmt).all():
+        if w_id is None:
+            continue
+        delta = _quantize_decimal(total_principal)
+        current_net = net_map.get(w_id, ZERO_DECIMAL)
+        if debt_type == "borrow":
+            net_map[w_id] = _quantize_decimal(current_net + delta)
+        else:
+            net_map[w_id] = _quantize_decimal(current_net - delta)
+
+    # Biến động từ các đợt thanh toán nợ: Thu nợ khoản cho vay (lend) cộng ví (+), Trả nợ khoản đi vay (borrow) trừ ví (-)
+    pay_conditions: list[Any] = [
+        DebtPayment.user_id == user_id,
+        DebtPayment.wallet_id.is_not(None),
+    ]
+    if wallet_ids is not None:
+        pay_conditions.append(DebtPayment.wallet_id.in_(wallet_ids))
+
+    pay_stmt = (
+        select(
+            DebtPayment.wallet_id,
+            Debt.type,
+            func.coalesce(func.sum(DebtPayment.amount), 0),
+        )
+        .join(
+            Debt,
+            (Debt.id == DebtPayment.debt_id) & (Debt.user_id == DebtPayment.user_id),
+        )
+        .where(*pay_conditions)
+        .group_by(DebtPayment.wallet_id, Debt.type)
+    )
+    for w_id, debt_type, total_paid in db.execute(pay_stmt).all():
+        if w_id is None:
+            continue
+        delta = _quantize_decimal(total_paid)
+        current_net = net_map.get(w_id, ZERO_DECIMAL)
+        if debt_type == "lend":
+            net_map[w_id] = _quantize_decimal(current_net + delta)
+        else:
+            net_map[w_id] = _quantize_decimal(current_net - delta)
 
     return net_map
 

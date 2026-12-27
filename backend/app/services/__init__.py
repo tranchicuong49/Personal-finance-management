@@ -26,6 +26,11 @@ from app.services.category_service import (
     get_category_by_id,
     update_category,
 )
+from app.services.debt_service import (
+    DebtInvalidDateRangeError,
+    DebtWalletNotFoundError,
+    create_debt,
+)
 from app.services.recurring_service import (
     RecurringCategoryNotFoundError,
     RecurringCategoryTypeMismatchError,
@@ -149,4 +154,7 @@ __all__ = [
     "toggle_recurring_rule",
     "delete_recurring_rule",
     "process_due_recurring_rules",
+    "DebtInvalidDateRangeError",
+    "DebtWalletNotFoundError",
+    "create_debt",
 ]
