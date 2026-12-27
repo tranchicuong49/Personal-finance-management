@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý các mẫu giao dịch định kỳ tự động (UC-33 -> UC-35)."""
+"""Xử lý nghiệp vụ quản lý các mẫu giao dịch định kỳ tự động (UC-33 -> UC-36)."""
 
 import calendar
 from datetime import date, timedelta
@@ -9,16 +9,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.wallet import Wallet
 from app.schemas.recurring import (
     RecurringCreate,
     RecurringFrequency,
     RecurringListResponse,
+    RecurringProcessResponse,
     RecurringResponse,
     RecurringUpdate,
 )
+from app.schemas.transaction import TransactionResponse
 from app.services.category_service import get_category_by_id
+
+MAX_CATCHUP_OCCURRENCES_PER_RULE = 366
 
 
 class RecurringInvalidDateRangeError(Exception):
@@ -343,3 +348,104 @@ def delete_recurring_rule(
     db.delete(rule)
     db.commit()
     return True
+
+
+def process_due_recurring_rules(
+    db: Session,
+    current_user: User,
+) -> RecurringProcessResponse:
+    """Quét các mẫu định kỳ đến hạn của user, sinh giao dịch thật nguyên tử và đảm bảo idempotent (UC-36 / BR-32)."""
+    today = date.today()
+    stmt = (
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.user_id == current_user.id,
+            RecurringTransaction.is_active.is_(True),
+            RecurringTransaction.next_run_date <= today,
+        )
+        .order_by(
+            RecurringTransaction.next_run_date.asc(),
+            RecurringTransaction.id.asc(),
+        )
+        .with_for_update()
+    )
+    due_rules = list(db.scalars(stmt).all())
+
+    if not due_rules:
+        return RecurringProcessResponse(
+            processed_date=today,
+            processed_rules_count=0,
+            generated_transactions_count=0,
+            deactivated_rules_count=0,
+            transactions=[],
+        )
+
+    generated_transactions: list[Transaction] = []
+    processed_rules_count = 0
+    deactivated_rules_count = 0
+
+    for rule in due_rules:
+        if rule.end_date is not None and rule.next_run_date > rule.end_date:
+            rule.is_active = False
+            deactivated_rules_count += 1
+            db.add(rule)
+            continue
+
+        anchor_day = rule.start_date.day
+        rule_generated = 0
+
+        while (
+            rule.is_active
+            and rule.next_run_date <= today
+            and rule_generated < MAX_CATCHUP_OCCURRENCES_PER_RULE
+        ):
+            run_date = rule.next_run_date
+            if rule.end_date is not None and run_date > rule.end_date:
+                rule.is_active = False
+                deactivated_rules_count += 1
+                break
+
+            tx = Transaction(
+                user_id=current_user.id,
+                category_id=rule.category_id,
+                wallet_id=rule.wallet_id,
+                recurring_id=rule.id,
+                amount=rule.amount,
+                type=rule.type,
+                description=rule.description,
+                transaction_date=run_date,
+            )
+            db.add(tx)
+            generated_transactions.append(tx)
+            rule_generated += 1
+
+            rule.last_run_date = run_date
+            next_date = advance_date_by_frequency(
+                run_date,
+                rule.frequency,
+                anchor_day=anchor_day,
+            )
+            rule.next_run_date = next_date
+
+            if rule.end_date is not None and next_date > rule.end_date:
+                rule.is_active = False
+                deactivated_rules_count += 1
+                break
+
+        if rule_generated > 0:
+            processed_rules_count += 1
+        db.add(rule)
+
+    db.commit()
+    for tx in generated_transactions:
+        db.refresh(tx)
+
+    return RecurringProcessResponse(
+        processed_date=today,
+        processed_rules_count=processed_rules_count,
+        generated_transactions_count=len(generated_transactions),
+        deactivated_rules_count=deactivated_rules_count,
+        transactions=[
+            TransactionResponse.model_validate(tx) for tx in generated_transactions
+        ],
+    )

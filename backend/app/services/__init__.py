@@ -37,6 +37,7 @@ from app.services.recurring_service import (
     delete_recurring_rule,
     get_recurring_rule_by_id,
     get_recurring_rules,
+    process_due_recurring_rules,
     toggle_recurring_rule,
     update_recurring_rule,
 )
@@ -147,4 +148,5 @@ __all__ = [
     "update_recurring_rule",
     "toggle_recurring_rule",
     "delete_recurring_rule",
+    "process_due_recurring_rules",
 ]

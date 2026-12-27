@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Recurring Transactions - UC-33 -> UC-35."""
+"""Kiểm thử nhóm Recurring Transactions - UC-33 -> UC-36."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -679,3 +679,187 @@ def test_update_and_delete_recurring_rule_preserves_history_uc35(
         client.delete(f"/categories/{cat_unused['id']}", headers=headers_a).status_code
         == 204
     )
+
+
+def test_process_due_recurring_catchup_idempotency_and_wallet_sync_uc36(
+    client,
+    make_user_and_headers,
+):
+    """UC-36 (BR-01, BR-25, BR-32): Chạy bù nhiều kỳ, tự tắt khi hết end_date, đồng bộ số dư ví/thống kê và gọi lặp lại idempotent."""
+    # Guest chưa xác thực -> 401
+    assert client.post("/recurring/process").status_code == 401
+
+    _, headers_a = make_user_and_headers("proc_a", "proca@example.com")
+    _, headers_b = make_user_and_headers("proc_b", "procb@example.com")
+
+    today = date.today()
+    two_weeks_ago = today - timedelta(days=14)
+    one_week_ago = today - timedelta(days=7)
+    next_week = today + timedelta(days=7)
+    yesterday = today - timedelta(days=1)
+    tomorrow = today + timedelta(days=1)
+
+    # Chưa có lịch nào đến hạn -> trả 0 toàn bộ
+    empty_proc = client.post("/recurring/process", headers=headers_a)
+    assert empty_proc.status_code == 200
+    assert empty_proc.json() == {
+        "processed_date": today.isoformat(),
+        "processed_rules_count": 0,
+        "generated_transactions_count": 0,
+        "deactivated_rules_count": 0,
+        "transactions": [],
+    }
+
+    cat_save = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Phụ cấp tuần", "type": "income"},
+    ).json()
+    cat_net = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Thuê bao ngày", "type": "expense"},
+    ).json()
+    wallet_a = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví Chính A", "type": "bank", "initial_balance": "1000000.00"},
+    ).json()
+
+    cat_b = client.post(
+        "/categories",
+        headers=headers_b,
+        json={"name": "Chi tiêu B", "type": "expense"},
+    ).json()
+
+    # 1. Mẫu 1 (User A): Thu nhập hằng tuần bắt đầu từ 14 ngày trước, vô thời hạn -> phải chạy bù 3 kỳ (-14d, -7d, today)
+    r_weekly = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_save["id"],
+            "wallet_id": wallet_a["id"],
+            "amount": "500000.00",
+            "type": "income",
+            "description": "Phụ cấp định kỳ",
+            "frequency": "weekly",
+            "start_date": two_weeks_ago.isoformat(),
+        },
+    ).json()
+
+    # 2. Mẫu 2 (User A): Chi tiêu hằng ngày có thời hạn 2 ngày (hôm qua -> hôm nay) -> sinh 2 giao dịch rồi tự tắt is_active=False!
+    r_bounded = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_net["id"],
+            "wallet_id": wallet_a["id"],
+            "amount": "100000.00",
+            "type": "expense",
+            "description": "Gói 4G ngắn hạn",
+            "frequency": "daily",
+            "start_date": yesterday.isoformat(),
+            "end_date": today.isoformat(),
+        },
+    ).json()
+
+    # 3. Mẫu 3 (User A): Lịch tương lai (ngày mai) -> KHÔNG được chạy sớm
+    r_future = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_net["id"],
+            "amount": "999999.00",
+            "type": "expense",
+            "frequency": "monthly",
+            "start_date": tomorrow.isoformat(),
+        },
+    ).json()
+
+    # 4. Mẫu 4 (User B): Đã đến hạn từ hôm qua -> User A gọi /recurring/process KHÔNG được đụng vào dữ liệu User B
+    client.post(
+        "/recurring",
+        headers=headers_b,
+        json={
+            "category_id": cat_b["id"],
+            "amount": "300000.00",
+            "type": "expense",
+            "frequency": "daily",
+            "start_date": yesterday.isoformat(),
+        },
+    )
+
+    # Thực thi lần 1 cho User A
+    proc_1 = client.post("/recurring/process", headers=headers_a)
+    assert proc_1.status_code == 200
+    body_1 = proc_1.json()
+    assert body_1["processed_date"] == today.isoformat()
+    assert body_1["processed_rules_count"] == 2
+    assert body_1["generated_transactions_count"] == 5  # 3 tuần thu + 2 ngày chi
+    assert body_1["deactivated_rules_count"] == 1  # r_bounded hết hạn sau kỳ hôm nay
+    assert len(body_1["transactions"]) == 5
+
+    # Kiểm tra ngày giao dịch được đóng dấu chính xác theo từng kỳ lịch hẹn (không bị dồn hết vào ngày hôm nay)
+    weekly_tx_dates = [
+        tx["transaction_date"]
+        for tx in body_1["transactions"]
+        if tx["recurring_id"] == r_weekly["id"]
+    ]
+    assert weekly_tx_dates == [
+        two_weeks_ago.isoformat(),
+        one_week_ago.isoformat(),
+        today.isoformat(),
+    ]
+
+    # Kiểm tra trạng thái cập nhật trên từng mẫu định kỳ của User A
+    updated_weekly = client.get(
+        f"/recurring/{r_weekly['id']}", headers=headers_a
+    ).json()
+    assert updated_weekly["is_active"] is True
+    assert updated_weekly["last_run_date"] == today.isoformat()
+    assert updated_weekly["next_run_date"] == next_week.isoformat()
+
+    updated_bounded = client.get(
+        f"/recurring/{r_bounded['id']}", headers=headers_a
+    ).json()
+    assert updated_bounded["is_active"] is False
+    assert updated_bounded["last_run_date"] == today.isoformat()
+    assert updated_bounded["next_run_date"] == tomorrow.isoformat()
+
+    updated_future = client.get(
+        f"/recurring/{r_future['id']}", headers=headers_a
+    ).json()
+    assert updated_future["last_run_date"] is None
+    assert updated_future["next_run_date"] == tomorrow.isoformat()
+
+    # Kiểm tra đồng bộ tự động sang Ví & Thống kê:
+    # Ví Chính A: khởi tạo 1,000,000 + (3 * 500,000) - (2 * 100,000) = 2,300,000.00
+    assert Decimal(
+        client.get(f"/wallets/{wallet_a['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("2300000.00")
+    assert client.get("/statistics/balance", headers=headers_a).json() == {
+        "total_income": "1500000.00",
+        "total_expense": "200000.00",
+        "balance": "1300000.00",
+    }
+
+    # BR-32 (Idempotency): Gọi lại POST /recurring/process lần 2 và lần 3 trong cùng ngày -> KHÔNG sinh trùng!
+    for _ in range(2):
+        proc_again = client.post("/recurring/process", headers=headers_a)
+        assert proc_again.status_code == 200
+        assert proc_again.json()["processed_rules_count"] == 0
+        assert proc_again.json()["generated_transactions_count"] == 0
+        assert proc_again.json()["transactions"] == []
+
+    assert client.get("/transactions", headers=headers_a).json()["total"] == 5
+    assert Decimal(
+        client.get(f"/wallets/{wallet_a['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("2300000.00")
+
+    # BR-01: Lịch đến hạn của User B vẫn còn nguyên chưa bị chạy hộ
+    assert client.get("/recurring", headers=headers_b).json()["due_count"] == 1
+    assert client.get("/transactions", headers=headers_b).json()["total"] == 0

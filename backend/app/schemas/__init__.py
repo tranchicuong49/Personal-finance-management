@@ -10,6 +10,7 @@ from app.schemas.recurring import (
     RecurringCreate,
     RecurringFrequency,
     RecurringListResponse,
+    RecurringProcessResponse,
     RecurringResponse,
     RecurringUpdate,
 )
@@ -94,4 +95,5 @@ __all__ = [
     "RecurringUpdate",
     "RecurringResponse",
     "RecurringListResponse",
+    "RecurringProcessResponse",
 ]

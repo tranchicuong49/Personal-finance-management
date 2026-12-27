@@ -1,4 +1,4 @@
-"""API quản lý giao dịch định kỳ tự động của người dùng (UC-33 -> UC-35)."""
+"""API quản lý giao dịch định kỳ tự động của người dùng (UC-33 -> UC-36)."""
 
 from typing import Literal
 
@@ -12,6 +12,7 @@ from app.schemas.recurring import (
     RecurringCreate,
     RecurringFrequency,
     RecurringListResponse,
+    RecurringProcessResponse,
     RecurringResponse,
     RecurringUpdate,
 )
@@ -25,6 +26,7 @@ from app.services.recurring_service import (
     delete_recurring_rule,
     get_recurring_rule_by_id,
     get_recurring_rules,
+    process_due_recurring_rules,
     toggle_recurring_rule,
     update_recurring_rule,
 )
@@ -85,6 +87,20 @@ def create_user_recurring_rule(
             detail=str(exc),
         ) from exc
     return RecurringResponse.model_validate(rule)
+
+
+@router.post(
+    "/process",
+    response_model=RecurringProcessResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Thực thi tự động các mẫu giao dịch định kỳ đã đến hạn (UC-36)",
+)
+def process_user_due_recurring_rules(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RecurringProcessResponse:
+    """Quét và sinh giao dịch thực tế cho các lịch định kỳ đang hoạt động có next_run_date <= hôm nay (idempotent)."""
+    return process_due_recurring_rules(db, current_user)
 
 
 @router.post(

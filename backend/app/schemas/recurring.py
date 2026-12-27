@@ -1,10 +1,12 @@
-"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho RecurringTransaction (UC-33 -> UC-35)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho RecurringTransaction (UC-33 -> UC-36)."""
 
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.transaction import TransactionResponse
 
 RecurringFrequency = Literal["daily", "weekly", "monthly", "yearly"]
 
@@ -114,3 +116,13 @@ class RecurringListResponse(BaseModel):
     active_count: int
     due_count: int
     items: list[RecurringResponse]
+
+
+class RecurringProcessResponse(BaseModel):
+    """Schema phản hồi kết quả quét và sinh giao dịch từ các mẫu định kỳ đến hạn (UC-36)."""
+
+    processed_date: date
+    processed_rules_count: int
+    generated_transactions_count: int
+    deactivated_rules_count: int
+    transactions: list[TransactionResponse]
