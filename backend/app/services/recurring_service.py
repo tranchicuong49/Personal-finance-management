@@ -1,4 +1,7 @@
-"""Xử lý nghiệp vụ quản lý các mẫu giao dịch định kỳ tự động (UC-33)."""
+"""Xử lý nghiệp vụ quản lý các mẫu giao dịch định kỳ tự động (UC-33, UC-34)."""
+
+from datetime import date
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -7,7 +10,12 @@ from sqlalchemy.orm import Session
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.user import User
 from app.models.wallet import Wallet
-from app.schemas.recurring import RecurringCreate
+from app.schemas.recurring import (
+    RecurringCreate,
+    RecurringFrequency,
+    RecurringListResponse,
+    RecurringResponse,
+)
 from app.services.category_service import get_category_by_id
 
 
@@ -93,3 +101,61 @@ def create_recurring_rule(
 
     db.refresh(rule)
     return rule
+
+
+def get_recurring_rules(
+    db: Session,
+    current_user: User,
+    *,
+    is_active: bool | None = None,
+    tx_type: Literal["income", "expense"] | None = None,
+    frequency: RecurringFrequency | None = None,
+    due_only: bool = False,
+) -> RecurringListResponse:
+    """Lấy danh sách mẫu giao dịch định kỳ của user, ưu tiên lịch đang chạy và sắp đến hạn lên đầu (UC-34)."""
+    today = date.today()
+    conditions: list[Any] = [RecurringTransaction.user_id == current_user.id]
+
+    if is_active is not None:
+        conditions.append(RecurringTransaction.is_active == is_active)
+    if tx_type is not None:
+        conditions.append(RecurringTransaction.type == tx_type)
+    if frequency is not None:
+        conditions.append(RecurringTransaction.frequency == frequency)
+    if due_only:
+        conditions.append(RecurringTransaction.is_active.is_(True))
+        conditions.append(RecurringTransaction.next_run_date <= today)
+
+    stmt = (
+        select(RecurringTransaction)
+        .where(*conditions)
+        .order_by(
+            RecurringTransaction.is_active.desc(),
+            RecurringTransaction.next_run_date.asc(),
+            RecurringTransaction.id.asc(),
+        )
+    )
+    rules = list(db.scalars(stmt).all())
+
+    active_count = sum(1 for r in rules if r.is_active)
+    due_count = sum(1 for r in rules if r.is_active and r.next_run_date <= today)
+
+    return RecurringListResponse(
+        total=len(rules),
+        active_count=active_count,
+        due_count=due_count,
+        items=[RecurringResponse.model_validate(r) for r in rules],
+    )
+
+
+def get_recurring_rule_by_id(
+    db: Session,
+    current_user: User,
+    recurring_id: int,
+) -> RecurringTransaction | None:
+    """Tìm một mẫu giao dịch định kỳ theo ID thuộc về chính người dùng hiện tại (UC-34)."""
+    stmt = select(RecurringTransaction).where(
+        RecurringTransaction.id == recurring_id,
+        RecurringTransaction.user_id == current_user.id,
+    )
+    return db.scalars(stmt).first()

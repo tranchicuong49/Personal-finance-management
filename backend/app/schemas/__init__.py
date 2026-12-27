@@ -9,6 +9,7 @@ from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdat
 from app.schemas.recurring import (
     RecurringCreate,
     RecurringFrequency,
+    RecurringListResponse,
     RecurringResponse,
 )
 from app.schemas.statistics import (
@@ -90,4 +91,5 @@ __all__ = [
     "RecurringFrequency",
     "RecurringCreate",
     "RecurringResponse",
+    "RecurringListResponse",
 ]

@@ -1,6 +1,9 @@
-"""Kiểm thử nhóm Recurring Transactions - UC-33: Create Recurring Rule."""
+"""Kiểm thử nhóm Recurring Transactions - UC-33 & UC-34."""
 
+from datetime import date, timedelta
 from decimal import Decimal
+
+from app.models.recurring_transaction import RecurringTransaction
 
 
 def test_create_recurring_rule_success_and_template_isolation_uc33(
@@ -248,3 +251,147 @@ def test_create_recurring_rules_validation_and_fk_protection_uc33(
     for bad in invalid_payloads:
         r = client.post("/recurring", headers=headers_a, json=bad)
         assert r.status_code == 422, bad
+
+
+def test_get_recurring_rules_sorting_filters_and_isolation_uc34(
+    client,
+    db_session,
+    make_user_and_headers,
+):
+    """UC-34 (BR-01, BR-02): Xem danh sách mẫu định kỳ, sắp xếp ưu tiên đang chạy + sắp đến hạn, bộ lọc và cô lập user."""
+    # Guest chưa xác thực -> 401
+    assert client.get("/recurring").status_code == 401
+    assert client.get("/recurring/1").status_code == 401
+
+    _, headers_a = make_user_and_headers("getr_a", "getra@example.com")
+    _, headers_b = make_user_and_headers("getr_b", "getrb@example.com")
+
+    # 1. Tài khoản mới chưa có lịch định kỳ -> 200 OK, các bộ đếm bằng 0
+    empty_resp = client.get("/recurring", headers=headers_a)
+    assert empty_resp.status_code == 200
+    assert empty_resp.json() == {
+        "total": 0,
+        "active_count": 0,
+        "due_count": 0,
+        "items": [],
+    }
+
+    today = date.today()
+    yesterday_iso = (today - timedelta(days=1)).isoformat()
+    next_month_iso = (today + timedelta(days=30)).isoformat()
+    two_days_ago_iso = (today - timedelta(days=2)).isoformat()
+
+    cat_exp = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Hóa đơn cố định", "type": "expense"},
+    ).json()
+    cat_inc = client.post(
+        "/categories",
+        headers=headers_a,
+        json={"name": "Lương tháng", "type": "income"},
+    ).json()
+    cat_b = client.post(
+        "/categories",
+        headers=headers_b,
+        json={"name": "Lịch riêng B", "type": "expense"},
+    ).json()
+
+    # Tạo 3 mẫu định kỳ cho User A:
+    # - r_future: active, chưa đến hạn (today + 30 ngày)
+    # - r_due: active, ĐÃ đến hạn (today - 1 ngày)
+    # - r_paused: sẽ tạm dừng (is_active = False), dù ngày chạy là today - 2 ngày cũng KHÔNG được tính vào due_count
+    r_future = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_inc["id"],
+            "amount": "20000000.00",
+            "type": "income",
+            "description": "Lương tháng tới",
+            "frequency": "monthly",
+            "start_date": next_month_iso,
+        },
+    ).json()
+    r_due = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_exp["id"],
+            "amount": "300000.00",
+            "type": "expense",
+            "description": "Tiền Internet đến hạn",
+            "frequency": "monthly",
+            "start_date": yesterday_iso,
+        },
+    ).json()
+    r_paused = client.post(
+        "/recurring",
+        headers=headers_a,
+        json={
+            "category_id": cat_exp["id"],
+            "amount": "99000.00",
+            "type": "expense",
+            "description": "Gói nhạc đã dừng",
+            "frequency": "weekly",
+            "start_date": two_days_ago_iso,
+        },
+    ).json()
+
+    paused_obj = db_session.get(RecurringTransaction, r_paused["id"])
+    assert paused_obj is not None
+    paused_obj.is_active = False
+    db_session.commit()
+
+    # Tạo mẫu nhiễu của User B (đang đến hạn nhưng không được lọt sang User A)
+    r_b = client.post(
+        "/recurring",
+        headers=headers_b,
+        json={
+            "category_id": cat_b["id"],
+            "amount": "500000.00",
+            "type": "expense",
+            "frequency": "daily",
+            "start_date": yesterday_iso,
+        },
+    ).json()
+
+    # 2. GET /recurring (tất cả của User A):
+    # Sắp xếp: r_due (active, sớm nhất) -> r_future (active, muộn hơn) -> r_paused (inactive xuống cuối)
+    all_resp = client.get("/recurring", headers=headers_a)
+    assert all_resp.status_code == 200
+    all_body = all_resp.json()
+    assert all_body["total"] == 3
+    assert all_body["active_count"] == 2
+    assert all_body["due_count"] == 1
+    assert [item["id"] for item in all_body["items"]] == [
+        r_due["id"],
+        r_future["id"],
+        r_paused["id"],
+    ]
+
+    # 3. Bộ lọc: due_only=true chỉ trả về r_due (lịch đang active và next_run_date <= today)
+    due_resp = client.get(
+        "/recurring",
+        headers=headers_a,
+        params={"due_only": "true"},
+    ).json()
+    assert due_resp["total"] == 1
+    assert due_resp["items"][0]["id"] == r_due["id"]
+
+    # Bộ lọc kết hợp: is_active=false, type=expense, frequency=weekly -> chỉ khớp r_paused
+    paused_filter = client.get(
+        "/recurring",
+        headers=headers_a,
+        params={"is_active": "false", "type": "expense", "frequency": "weekly"},
+    ).json()
+    assert paused_filter["total"] == 1
+    assert paused_filter["items"][0]["id"] == r_paused["id"]
+
+    # 4. GET /recurring/{id}: chính chủ -> 200; User B hoặc không tồn tại -> 404
+    detail_ok = client.get(f"/recurring/{r_due['id']}", headers=headers_a)
+    assert detail_ok.status_code == 200
+    assert detail_ok.json()["description"] == "Tiền Internet đến hạn"
+
+    assert client.get(f"/recurring/{r_b['id']}", headers=headers_a).status_code == 404
+    assert client.get("/recurring/999999", headers=headers_a).status_code == 404

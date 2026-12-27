@@ -32,6 +32,8 @@ from app.services.recurring_service import (
     RecurringInvalidDateRangeError,
     RecurringWalletNotFoundError,
     create_recurring_rule,
+    get_recurring_rule_by_id,
+    get_recurring_rules,
 )
 from app.services.statistics_service import (
     get_balance,
@@ -133,4 +135,6 @@ __all__ = [
     "RecurringCategoryTypeMismatchError",
     "RecurringWalletNotFoundError",
     "create_recurring_rule",
+    "get_recurring_rules",
+    "get_recurring_rule_by_id",
 ]

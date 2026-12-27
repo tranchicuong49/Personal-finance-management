@@ -1,21 +1,76 @@
-"""API quản lý giao dịch định kỳ tự động của người dùng (UC-33)."""
+"""API quản lý giao dịch định kỳ tự động của người dùng (UC-33, UC-34)."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.recurring import RecurringCreate, RecurringResponse
+from app.schemas.recurring import (
+    RecurringCreate,
+    RecurringFrequency,
+    RecurringListResponse,
+    RecurringResponse,
+)
 from app.services.recurring_service import (
     RecurringCategoryNotFoundError,
     RecurringCategoryTypeMismatchError,
     RecurringInvalidDateRangeError,
     RecurringWalletNotFoundError,
     create_recurring_rule,
+    get_recurring_rule_by_id,
+    get_recurring_rules,
 )
 
 router = APIRouter(prefix="/recurring", tags=["Recurring Transactions"])
+
+
+@router.get(
+    "",
+    response_model=RecurringListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem danh sách các mẫu giao dịch định kỳ (UC-34)",
+)
+def list_user_recurring_rules(
+    is_active: bool | None = Query(default=None),
+    type: Literal["income", "expense"] | None = Query(default=None),
+    frequency: RecurringFrequency | None = Query(default=None),
+    due_only: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RecurringListResponse:
+    """Lấy danh sách mẫu giao dịch định kỳ thuộc về người dùng đang đăng nhập kèm trạng thái đến hạn."""
+    return get_recurring_rules(
+        db,
+        current_user,
+        is_active=is_active,
+        tx_type=type,
+        frequency=frequency,
+        due_only=due_only,
+    )
+
+
+@router.get(
+    "/{recurring_id}",
+    response_model=RecurringResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem chi tiết một mẫu giao dịch định kỳ (UC-34)",
+)
+def read_user_recurring_rule(
+    recurring_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RecurringResponse:
+    """Xem thông tin chi tiết một mẫu giao dịch định kỳ thuộc về người dùng đang đăng nhập."""
+    rule = get_recurring_rule_by_id(db, current_user, recurring_id)
+    if rule is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy mẫu giao dịch định kỳ",
+        )
+    return RecurringResponse.model_validate(rule)
 
 
 @router.post(

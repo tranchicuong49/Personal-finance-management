@@ -1,4 +1,4 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho RecurringTransaction (UC-33)."""
+"""Định nghĩa dữ liệu tạo mới và phản hồi cho RecurringTransaction (UC-33, UC-34)."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -59,3 +59,12 @@ class RecurringResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class RecurringListResponse(BaseModel):
+    """Schema phản hồi danh sách mẫu giao dịch định kỳ kèm bộ đếm trạng thái (UC-34)."""
+
+    total: int
+    active_count: int
+    due_count: int
+    items: list[RecurringResponse]
