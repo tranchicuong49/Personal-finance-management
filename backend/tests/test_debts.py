@@ -1,7 +1,9 @@
-"""Kiểm thử nhóm Debt Management - UC-39, UC-40, UC-41, UC-42 & UC-43."""
+"""Kiểm thử nhóm Debt Management - UC-39 -> UC-44."""
 
 from datetime import date, timedelta
 from decimal import Decimal
+
+from sqlalchemy import func, select
 
 from app.models.debt import Debt, DebtPayment
 
@@ -957,3 +959,115 @@ def test_record_debt_payment_partial_full_wallet_sync_and_guards_uc43(
             json=bad_pay,
         )
         assert r.status_code == 422, bad_pay
+
+
+def test_delete_debt_cascade_payments_restore_wallets_and_isolation_uc44(
+    client,
+    db_session,
+    make_user_and_headers,
+):
+    """UC-44 (BR-01, BR-20, BR-25, BR-26): Xóa khoản nợ tự động xóa CASCADE các đợt trả góp con, hoàn nguyên số dư các ví và gỡ khóa xóa ví."""
+    # Guest chưa xác thực -> 401
+    assert client.delete("/debts/1").status_code == 401
+
+    _, headers_a = make_user_and_headers("deld_a", "delda@example.com")
+    _, headers_b = make_user_and_headers("deld_b", "deldb@example.com")
+
+    # Khoản nợ không tồn tại -> 404
+    assert client.delete("/debts/99999", headers=headers_a).status_code == 404
+
+    w_origin = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví Gốc Cho Vay", "type": "bank", "initial_balance": "10000000.00"},
+    ).json()
+    w_repay = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví Nhận Trả Góp", "type": "ewallet", "initial_balance": "2000000.00"},
+    ).json()
+
+    today = date.today().isoformat()
+
+    # Tạo khoản Cho vay 4,000,000 từ w_origin (w_origin giảm còn 6,000,000)
+    debt = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Khoản nợ nhập nhầm",
+            "type": "lend",
+            "principal_amount": "4000000.00",
+            "wallet_id": w_origin["id"],
+            "start_date": today,
+        },
+    ).json()
+    debt_id = debt["id"]
+
+    # Ghi nhận 2 đợt thu nợ vào w_repay (1,000,000 + 500,000 = 1,500,000 -> w_repay tăng lên 3,500,000)
+    for amt in ("1000000.00", "500000.00"):
+        r = client.post(
+            f"/debts/{debt_id}/payments",
+            headers=headers_a,
+            json={
+                "amount": amt,
+                "payment_date": today,
+                "wallet_id": w_repay["id"],
+            },
+        )
+        assert r.status_code == 200
+
+    assert Decimal(
+        client.get(f"/wallets/{w_origin['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("6000000.00")
+    assert Decimal(
+        client.get(f"/wallets/{w_repay['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("3500000.00")
+
+    # Khi khoản nợ còn tồn tại, cả 2 ví đều bị khóa không cho xóa (BR-26 -> 409 Conflict)
+    assert client.delete(f"/wallets/{w_origin['id']}", headers=headers_a).status_code == 409
+    assert client.delete(f"/wallets/{w_repay['id']}", headers=headers_a).status_code == 409
+
+    # 1. BR-01: User B không được phép xóa khoản nợ của User A -> 404 Not Found
+    assert client.delete(f"/debts/{debt_id}", headers=headers_b).status_code == 404
+
+    # 2. User A xóa khoản nợ -> 204 No Content
+    del_resp = client.delete(f"/debts/{debt_id}", headers=headers_a)
+    assert del_resp.status_code == 204
+    assert del_resp.content == b""
+
+    # Truy vấn hoặc xóa lại cùng ID -> 404 Not Found
+    assert client.get(f"/debts/{debt_id}", headers=headers_a).status_code == 404
+    assert client.delete(f"/debts/{debt_id}", headers=headers_a).status_code == 404
+
+    # 3. BR-20 (ON DELETE CASCADE): Toàn bộ 2 bản ghi con trong debt_payments đã bị xóa sạch khỏi Database
+    db_session.expire_all()
+    remaining_payments = db_session.scalar(
+        select(func.count())
+        .select_from(DebtPayment)
+        .where(DebtPayment.debt_id == debt_id)
+    )
+    assert remaining_payments == 0
+
+    # 4. BR-25: Số dư của cả ví xuất gốc (w_origin) và ví nhận trả góp (w_repay) tự động hoàn nguyên 100% về số dư ban đầu!
+    assert Decimal(
+        client.get(f"/wallets/{w_origin['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("10000000.00")
+    assert Decimal(
+        client.get(f"/wallets/{w_repay['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("2000000.00")
+
+    # 5. Tổng hợp Sổ nợ (UC-40) trở về 0.00 và cả 2 ví đã được giải phóng khóa xóa (BR-26 -> 204 No Content)
+    summary = client.get("/debts", headers=headers_a).json()
+    assert summary["total"] == 0
+    assert Decimal(summary["total_receivable"]) == Decimal("0.00")
+
+    assert client.delete(f"/wallets/{w_origin['id']}", headers=headers_a).status_code == 204
+    assert client.delete(f"/wallets/{w_repay['id']}", headers=headers_a).status_code == 204

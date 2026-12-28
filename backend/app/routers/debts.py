@@ -1,4 +1,4 @@
-"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-43)."""
+"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-44)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from app.services.debt_service import (
     DebtPrincipalBelowPaidError,
     DebtWalletNotFoundError,
     create_debt,
+    delete_debt,
     get_debt_detail,
     get_debts,
     record_debt_payment,
@@ -131,6 +132,27 @@ def update_user_debt(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
+
+
+@router.delete(
+    "/{debt_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa khoản nợ bị nhập nhầm kèm lịch sử thanh toán (UC-44)",
+)
+def delete_user_debt(
+    debt_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Xóa vĩnh viễn khoản nợ và tự động xóa lan truyền (ON DELETE CASCADE) toàn bộ các đợt thanh toán con, khôi phục số dư ví liên kết."""
+    try:
+        delete_debt(db, current_user, debt_id)
+    except DebtNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    return None
 
 
 @router.post(

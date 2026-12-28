@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-43)."""
+"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-44)."""
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
@@ -485,3 +485,21 @@ def record_debt_payment(
     db.refresh(debt)
     payments = _list_debt_payments(db, current_user, debt.id)
     return _build_debt_detail_response(debt, payments)
+
+
+def delete_debt(
+    db: Session,
+    current_user: User,
+    debt_id: int,
+) -> None:
+    """Xóa vĩnh viễn khoản nợ của user hiện tại kèm toàn bộ lịch sử thanh toán con (ON DELETE CASCADE) (UC-44)."""
+    debt_stmt = select(Debt).where(
+        Debt.id == debt_id,
+        Debt.user_id == current_user.id,
+    )
+    debt = db.scalar(debt_stmt)
+    if debt is None:
+        raise DebtNotFoundError("Không tìm thấy khoản nợ")
+
+    db.delete(debt)
+    db.commit()

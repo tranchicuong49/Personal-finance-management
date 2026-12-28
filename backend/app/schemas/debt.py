@@ -1,4 +1,4 @@
-"""Định nghĩa dữ liệu tạo mới, cập nhật, thanh toán và phản hồi cho Sổ nợ - Debt (UC-39..UC-43)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật, thanh toán và phản hồi cho Sổ nợ - Debt (UC-39..UC-44)."""
 
 from datetime import date, datetime
 from decimal import Decimal

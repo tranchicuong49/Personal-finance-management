@@ -33,6 +33,7 @@ from app.services.debt_service import (
     DebtPrincipalBelowPaidError,
     DebtWalletNotFoundError,
     create_debt,
+    delete_debt,
     get_debt_detail,
     get_debts,
     record_debt_payment,
@@ -171,4 +172,5 @@ __all__ = [
     "get_debt_detail",
     "update_debt",
     "record_debt_payment",
+    "delete_debt",
 ]
