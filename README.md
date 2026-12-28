@@ -79,7 +79,7 @@ personal-finance-management/
 │   │   ├── components/          # AppLayout (Sidebar Đen – Vàng + Sáng/Tối) và ProtectedRoute
 │   │   ├── contexts/            # AuthContext & ThemeContext (Light/Dark Mode)
 │   │   ├── lib/                 # Axios client, hàm định dạng & bảng màu biểu đồ chartTheme
-│   │   ├── pages/               # Login, Register, Dashboard, Wallets, Transactions, Categories, Profile
+│   │   ├── pages/               # Login, Register, Dashboard, Wallets, Transactions, Budgets, Recurring, Categories, Profile
 │   │   ├── types/               # TypeScript interfaces khớp với API Backend
 │   │   ├── App.tsx              # Cấu hình định tuyến React Router
 │   │   └── main.tsx             # Điểm khởi chạy ứng dụng React

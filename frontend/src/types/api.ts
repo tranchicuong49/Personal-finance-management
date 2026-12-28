@@ -164,3 +164,99 @@ export interface WalletTransferCreatePayload {
   description?: string | null;
   transfer_date: string;
 }
+
+export type BudgetAlertStatus = "safe" | "warning" | "exceeded";
+
+export interface BudgetItem {
+  id: number;
+  category_id: number;
+  category_name: string;
+  year: number;
+  month: number;
+  limit_amount: string;
+  spent_amount: string;
+  remaining_amount: string;
+  usage_percentage: string;
+  alert_status: BudgetAlertStatus;
+  created_at: string;
+}
+
+export interface MonthlyBudgetListResponse {
+  year: number;
+  month: number;
+  total_limit: string;
+  total_spent: string;
+  total_remaining: string;
+  overall_usage_percentage: string;
+  overall_alert_status: BudgetAlertStatus;
+  exceeded_count: number;
+  warning_count: number;
+  items: BudgetItem[];
+}
+
+export interface BudgetCreatePayload {
+  category_id: number;
+  year: number;
+  month: number;
+  limit_amount: string;
+}
+
+export interface BudgetUpdatePayload {
+  limit_amount: string;
+}
+
+export type RecurringFrequency = "daily" | "weekly" | "monthly" | "yearly";
+
+export interface RecurringRule {
+  id: number;
+  category_id: number;
+  wallet_id: number | null;
+  amount: string;
+  type: TransactionType;
+  description: string | null;
+  frequency: RecurringFrequency;
+  start_date: string;
+  end_date: string | null;
+  next_run_date: string;
+  last_run_date: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface RecurringListResponse {
+  total: number;
+  active_count: number;
+  due_count: number;
+  items: RecurringRule[];
+}
+
+export interface RecurringCreatePayload {
+  category_id: number;
+  wallet_id?: number | null;
+  amount: string;
+  type: TransactionType;
+  description?: string | null;
+  frequency: RecurringFrequency;
+  start_date: string;
+  end_date?: string | null;
+}
+
+export interface RecurringUpdatePayload {
+  category_id?: number;
+  wallet_id?: number | null;
+  amount?: string;
+  type?: TransactionType;
+  description?: string | null;
+  frequency?: RecurringFrequency;
+  next_run_date?: string;
+  end_date?: string | null;
+  is_active?: boolean;
+}
+
+export interface RecurringProcessResponse {
+  processed_date: string;
+  processed_rules_count: number;
+  generated_transactions_count: number;
+  deactivated_rules_count: number;
+  transactions: Transaction[];
+}
