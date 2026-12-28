@@ -7,6 +7,7 @@ import {
   Sun,
   UserCircle2,
   Wallet,
+  WalletCards,
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
@@ -14,6 +15,7 @@ import { useTheme } from "../contexts/ThemeContext";
 
 const navItems = [
   { to: "/", label: "Tổng quan", icon: LayoutDashboard, end: true },
+  { to: "/wallets", label: "Ví tiền", icon: WalletCards, end: false },
   { to: "/transactions", label: "Giao dịch", icon: ArrowLeftRight, end: false },
   { to: "/categories", label: "Danh mục", icon: FolderKanban, end: false },
   { to: "/profile", label: "Hồ sơ & Bảo mật", icon: UserCircle2, end: false },

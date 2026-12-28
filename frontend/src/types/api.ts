@@ -93,3 +93,64 @@ export interface CategoryStatisticsResponse {
   total: string;
   items: CategoryStatisticItem[];
 }
+
+export type WalletType = "cash" | "bank" | "ewallet" | "credit" | "other";
+
+export interface WalletItem {
+  id: number;
+  name: string;
+  type: WalletType;
+  initial_balance: string;
+  current_balance: string;
+  icon: string | null;
+  color: string | null;
+  is_archived: boolean;
+  created_at: string;
+}
+
+export interface WalletListResponse {
+  total_balance: string;
+  items: WalletItem[];
+}
+
+export interface WalletCreatePayload {
+  name: string;
+  type: WalletType;
+  initial_balance?: string;
+  icon?: string | null;
+  color?: string | null;
+}
+
+export interface WalletUpdatePayload {
+  name?: string;
+  type?: WalletType;
+  initial_balance?: string;
+  icon?: string | null;
+  color?: string | null;
+  is_archived?: boolean;
+}
+
+export interface WalletTransfer {
+  id: number;
+  from_wallet_id: number;
+  to_wallet_id: number;
+  amount: string;
+  description: string | null;
+  transfer_date: string;
+  created_at: string;
+}
+
+export interface WalletTransferListResponse {
+  items: WalletTransfer[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface WalletTransferCreatePayload {
+  from_wallet_id: number;
+  to_wallet_id: number;
+  amount: string;
+  description?: string | null;
+  transfer_date: string;
+}
