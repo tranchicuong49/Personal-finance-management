@@ -8,7 +8,7 @@ import type { MessageResponse, User } from "../types/api";
 export function ProfilePage() {
   const { user, refreshUser } = useAuth();
 
-  const [username, setUsername] = useState(user?.username || "");
+  const [fullName, setFullName] = useState(user?.full_name || "");
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [profileErr, setProfileErr] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -22,19 +22,19 @@ export function ProfilePage() {
 
   useEffect(() => {
     if (user) {
-      setUsername(user.username);
+      setFullName(user.full_name);
     }
   }, [user]);
 
-  const handleUpdateUsername = async (e: FormEvent) => {
+  const handleUpdateFullName = async (e: FormEvent) => {
     e.preventDefault();
     setProfileMsg(null);
     setProfileErr(null);
     setSavingProfile(true);
     try {
-      await api.patch<User>("/users/me", { username: username.trim() });
+      await api.patch<User>("/users/me", { full_name: fullName.trim() });
       await refreshUser();
-      setProfileMsg("Cập nhật username thành công.");
+      setProfileMsg("Cập nhật tên hiển thị thành công.");
     } catch (err) {
       setProfileErr(extractErrorMessage(err, "Không thể cập nhật hồ sơ."));
     } finally {
@@ -72,7 +72,7 @@ export function ProfilePage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Hồ sơ & Bảo mật</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Xem thông tin tài khoản, cập nhật username và đổi mật khẩu
+          Xem thông tin định danh tài khoản, cập nhật tên hiển thị và đổi mật khẩu
         </p>
       </div>
 
@@ -104,10 +104,10 @@ export function ProfilePage() {
             </div>
           )}
 
-          <form onSubmit={handleUpdateUsername} className="space-y-4">
+          <form onSubmit={handleUpdateFullName} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Email (không chỉnh sửa trong v1.0)
+                Email (cố định — 1 email 1 tài khoản)
               </label>
               <input
                 type="email"
@@ -119,15 +119,28 @@ export function ProfilePage() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Username
+                Tên tài khoản / Username (cố định)
+              </label>
+              <input
+                type="text"
+                disabled
+                value={user?.username || ""}
+                className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                Tên hiển thị / Họ tên
               </label>
               <input
                 type="text"
                 required
-                minLength={3}
-                maxLength={50}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                minLength={1}
+                maxLength={100}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Nhập tên hiển thị hoặc họ tên"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
@@ -137,7 +150,7 @@ export function ProfilePage() {
               disabled={savingProfile}
               className="rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold px-4 py-2.5 text-sm transition-colors cursor-pointer"
             >
-              {savingProfile ? "Đang lưu..." : "Lưu thay đổi"}
+              {savingProfile ? "Đang lưu..." : "Lưu tên hiển thị"}
             </button>
           </form>
         </div>

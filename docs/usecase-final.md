@@ -81,7 +81,7 @@ Nhóm chức năng xác thực danh tính, cấp phát/làm mới token và bả
 
 | Mã UC | Tên Use Case | Mô tả ngắn gọn |
 | :--- | :--- | :--- |
-| **UC-01** | Register | Guest cung cấp `email`, `username`, `password` hợp lệ để tạo tài khoản mới (kèm tự động tạo danh mục thu/chi mặc định) |
+| **UC-01** | Register | Guest cung cấp `email` (mỗi email duy nhất 1 tài khoản), `username`, `password` và tùy chọn `full_name` để tạo tài khoản mới (kèm tự động tạo danh mục thu/chi mặc định) |
 | **UC-02** | Login | Guest xác thực thông tin đăng nhập để nhận JWT Access Token và Refresh Token (HttpOnly Cookie) |
 | **UC-03** | Logout | User đăng xuất, hệ thống thu hồi Refresh Token hiện tại và xóa cookie phiên |
 | **UC-04** | Get Current User | Hệ thống giải mã JWT để xác định và trả về thông tin người dùng đang đăng nhập |
@@ -95,8 +95,8 @@ Nhóm chức năng quản lý thông tin hồ sơ tài khoản cá nhân.
 
 | Mã UC | Tên Use Case | Mô tả ngắn gọn |
 | :--- | :--- | :--- |
-| **UC-22** | View Profile | User xem thông tin chi tiết hồ sơ cá nhân hiện tại (`email`, `username`, `created_at`) |
-| **UC-23** | Update Profile | User chỉnh sửa các thông tin cá nhân cơ bản (cập nhật `username`) |
+| **UC-22** | View Profile | User xem thông tin chi tiết hồ sơ cá nhân hiện tại (`email`, `username`, `full_name`, `created_at`) |
+| **UC-23** | Update Profile | User chỉnh sửa tên hiển thị / họ tên (`full_name`); `username` và `email` cố định vĩnh viễn sau khi đăng ký |
 
 ---
 
@@ -345,7 +345,7 @@ sequenceDiagram
 | :--- | :--- | :--- |
 | **BR-01** | User Ownership | Người dùng chỉ được xem và quản lý dữ liệu thuộc về tài khoản của chính mình (`user_id`). |
 | **BR-02** | Authentication | Người dùng phải đăng nhập hợp lệ trước khi sử dụng các API nghiệp vụ từ `UC-03` đến `UC-44`. |
-| **BR-03** | Unique Account | `username` và `email` phải là duy nhất trên toàn hệ thống. |
+| **BR-03** | Unique Account | Mỗi người (1 `email` chuẩn hóa chữ thường) chỉ được đăng ký tối đa 1 tài khoản duy nhất; `username` và `email` là duy nhất không phân biệt hoa/thường trên toàn hệ thống. |
 | **BR-04** | Password Security | Mật khẩu phải được băm an toàn bằng Argon2; khi đổi mật khẩu (`UC-05`), các Refresh Token cũ phải bị thu hồi. |
 | **BR-23** | Default Onboarding Data | *(Mới v1)* Khi đăng ký tài khoản mới (`UC-01`), hệ thống tự động khởi tạo bộ danh mục thu/chi cơ bản để người dùng có thể ghi nhận giao dịch ngay. |
 
@@ -383,7 +383,7 @@ sequenceDiagram
 
 | ID | Rule | Description |
 | :--- | :--- | :--- |
-| **BR-19** | Profile Update | Người dùng được phép cập nhật `username` (phải chưa bị trùng); `email` giữ cố định định danh. |
+| **BR-19** | Profile Update | `username` và `email` là định danh cố định không thể thay đổi sau khi tạo tài khoản; người dùng chỉ được phép cập nhật tên hiển thị (`full_name`) và đổi mật khẩu (`UC-05`). |
 | **BR-20** | Data Integrity | Mối quan hệ giữa `User` với mọi bảng nghiệp vụ phải được bảo vệ bằng khóa ngoại và **Composite Foreign Key** trong PostgreSQL. |
 | **BR-21** | Financial Precision | Toàn bộ trường tiền tệ bắt buộc dùng `NUMERIC(15,2)` / `Decimal`, tuyệt đối không dùng `FLOAT`. |
 

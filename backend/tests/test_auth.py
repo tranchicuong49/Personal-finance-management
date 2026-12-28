@@ -21,12 +21,12 @@ def test_health_endpoints(client):
 
 
 def test_register_success_and_password_hashed(client, db_session: Session):
-    """UC-01 & BR-04: Đăng ký thành công trả 201, không lộ password, lưu Argon2 hash."""
+    """UC-01 & BR-04: Đăng ký thành công trả 201, chuẩn hóa email chữ thường, mặc định full_name theo username, lưu Argon2 hash."""
     resp = client.post(
         "/auth/register",
         json={
             "username": "  cuong_01  ",
-            "email": "cuong01@example.com",
+            "email": "Cuong01@Example.COM",
             "password": "Password123",
         },
     )
@@ -34,17 +34,33 @@ def test_register_success_and_password_hashed(client, db_session: Session):
     body = resp.json()
     assert body["username"] == "cuong_01"
     assert body["email"] == "cuong01@example.com"
+    assert body["full_name"] == "cuong_01"
     assert "id" in body and "created_at" in body
     assert "password" not in body and "password_hash" not in body
 
     user_in_db = db_session.scalar(select(User).where(User.username == "cuong_01"))
     assert user_in_db is not None
+    assert user_in_db.email == "cuong01@example.com"
+    assert user_in_db.full_name == "cuong_01"
     assert user_in_db.password_hash != "Password123"
     assert user_in_db.password_hash.startswith("$argon2")
 
+    # Đăng ký có gửi kèm full_name tùy chỉnh
+    resp_custom = client.post(
+        "/auth/register",
+        json={
+            "username": "cuong_02",
+            "email": "cuong02@example.com",
+            "full_name": "  Trần Chí Cường  ",
+            "password": "Password123",
+        },
+    )
+    assert resp_custom.status_code == 201
+    assert resp_custom.json()["full_name"] == "Trần Chí Cường"
+
 
 def test_register_duplicate_username_or_email(client):
-    """UC-01 & BR-03: Trùng username hoặc email trả 409 Conflict."""
+    """UC-01 & BR-03: 1 Email duy nhất 1 tài khoản & chặn trùng username/email không phân biệt hoa/thường (409 Conflict)."""
     first = client.post(
         "/auth/register",
         json={
@@ -58,7 +74,7 @@ def test_register_duplicate_username_or_email(client):
     dup_username = client.post(
         "/auth/register",
         json={
-            "username": "dupuser",
+            "username": "DupUser",
             "email": "other@example.com",
             "password": "Password123",
         },
@@ -69,7 +85,7 @@ def test_register_duplicate_username_or_email(client):
         "/auth/register",
         json={
             "username": "otheruser",
-            "email": "dup@example.com",
+            "email": "DUP@EXAMPLE.COM",
             "password": "Password123",
         },
     )
@@ -122,7 +138,7 @@ def test_login_by_username_or_email_and_generic_401(client):
 
     by_email = client.post(
         "/auth/login",
-        json={"username_or_email": "login@example.com", "password": "Password123"},
+        json={"username_or_email": "LOGIN@EXAMPLE.COM", "password": "Password123"},
     )
     assert by_email.status_code == 200
 
@@ -286,45 +302,34 @@ def test_change_password_flow(client):
     )
 
 
-def test_update_profile_username(client, make_user_and_headers):
-    """UC-23 (BR-01, BR-03, BR-19): Chỉ cho đổi username, chặn đổi email và chặn trùng username người khác."""
+def test_update_profile_full_name_and_lock_username_email(client, make_user_and_headers):
+    """UC-23 (BR-01, BR-19): Cố định cả username & email (gửi lên bị chặn 422), chỉ cho phép cập nhật full_name."""
     _, headers_a = make_user_and_headers("user_a", "a@example.com")
-    _, _ = make_user_and_headers("user_b", "b@example.com")
 
-    # BR-19: gửi kèm email -> 422
-    with_email = client.patch(
-        "/users/me",
-        headers=headers_a,
-        json={"username": "user_a_new", "email": "new@example.com"},
-    )
-    assert with_email.status_code == 422
+    # BR-19: Cố tình gửi username hoặc email lên PATCH /users/me đều bị chặn 422
+    for forbidden_payload in (
+        {"username": "user_a_new"},
+        {"full_name": "Tên Mới", "username": "user_a_new"},
+        {"full_name": "Tên Mới", "email": "new@example.com"},
+        {"email": "new@example.com"},
+        {},
+        {"full_name": "   "},
+    ):
+        resp = client.patch("/users/me", headers=headers_a, json=forbidden_payload)
+        assert resp.status_code == 422, forbidden_payload
 
-    # BR-03: đổi trùng username của user_b -> 409
-    conflict = client.patch(
-        "/users/me",
-        headers=headers_a,
-        json={"username": "user_b"},
-    )
-    assert conflict.status_code == 409
-
-    # Giữ nguyên username hiện tại -> 200
-    same_name = client.patch(
-        "/users/me",
-        headers=headers_a,
-        json={"username": "user_a"},
-    )
-    assert same_name.status_code == 200
-    assert same_name.json()["username"] == "user_a"
-
-    # Đổi sang username mới hợp lệ -> 200 và JWT cũ vẫn tiếp tục hoạt động
+    # Đổi full_name hợp lệ -> 200 OK, username và email giữ nguyên cố định
     updated = client.patch(
         "/users/me",
         headers=headers_a,
-        json={"username": "  user_a_renamed  "},
+        json={"full_name": "  Trần Chí Cường  "},
     )
     assert updated.status_code == 200
-    assert updated.json()["username"] == "user_a_renamed"
+    assert updated.json()["full_name"] == "Trần Chí Cường"
+    assert updated.json()["username"] == "user_a"
+    assert updated.json()["email"] == "a@example.com"
 
     me_after = client.get("/users/me", headers=headers_a)
     assert me_after.status_code == 200
-    assert me_after.json()["username"] == "user_a_renamed"
+    assert me_after.json()["full_name"] == "Trần Chí Cường"
+    assert me_after.json()["username"] == "user_a"

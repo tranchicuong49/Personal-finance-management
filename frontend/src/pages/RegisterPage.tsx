@@ -8,6 +8,7 @@ export function RegisterPage() {
   const { user, isLoading, register, login } = useAuth();
   const navigate = useNavigate();
 
+  const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,7 +31,7 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register(username.trim(), email.trim(), password);
+      await register(username.trim(), email.trim(), password, fullName);
       await login(username.trim(), password);
       navigate("/", { replace: true });
     } catch (err) {
@@ -62,7 +63,21 @@ export function RegisterPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Username
+              Tên hiển thị / Họ tên
+            </label>
+            <input
+              type="text"
+              maxLength={100}
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Ví dụ: Trần Chí Cường (tùy chọn)"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Tên tài khoản (Username — cố định sau khi tạo)
             </label>
             <input
               type="text"

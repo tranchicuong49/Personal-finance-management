@@ -1,13 +1,13 @@
-"""API quản lý thông tin người dùng hiện tại."""
+"""API quản lý thông tin người dùng hiện tại (UC-04, UC-22, UC-23)."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.user import UserResponse, UserUpdate
-from app.services.user_service import UsernameAlreadyExistsError, update_username
+from app.services.user_service import update_full_name
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -30,20 +30,14 @@ def read_current_user(
     "/me",
     response_model=UserResponse,
     status_code=status.HTTP_200_OK,
-    summary="Cập nhật hồ sơ cá nhân (UC-23)",
-    description="Cập nhật username của người dùng hiện tại (BR-19: không cho phép đổi email).",
+    summary="Cập nhật tên hiển thị hồ sơ cá nhân (UC-23)",
+    description="Chỉ cho phép cập nhật full_name (BR-19: cố định cả username và email sau khi tạo tài khoản).",
 )
 def update_current_user_profile(
     data: UserUpdate,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserResponse:
-    """Cập nhật username và trả về thông tin người dùng sau khi lưu."""
-    try:
-        updated_user = update_username(db, current_user, data.username)
-    except UsernameAlreadyExistsError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
+    """Cập nhật tên hiển thị (full_name) và trả về thông tin người dùng sau khi lưu."""
+    updated_user = update_full_name(db, current_user, data.full_name)
     return UserResponse.model_validate(updated_user)

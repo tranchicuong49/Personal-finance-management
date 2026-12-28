@@ -12,7 +12,7 @@ Tài liệu này mô tả chi tiết thiết kế cơ sở dữ liệu thống n
 
 | STT | Tên bảng | Phiên bản | Nhiệm vụ chính |
 | :-: | :--- | :---: | :--- |
-| 1 | `users` | v0 | Lưu thông tin định danh và bảo mật tài khoản người dùng |
+| 1 | `users` | v0 *(mở rộng v1)* | Lưu thông tin định danh cố định (`username`, `email`), tên hiển thị (`full_name`) và bảo mật tài khoản |
 | 2 | `refresh_tokens` | v0 | Lưu bản băm SHA-256 của Refresh Token phục vụ làm mới phiên & đăng xuất |
 | 3 | `categories` | v0 *(mở rộng v1)* | Lưu danh mục thu/chi riêng của từng User (bổ sung `icon`, `color`) |
 | 4 | `wallets` | **Mới v1** | Lưu danh sách ví / nguồn tiền của từng User (`UC-24` → `UC-27`) |
@@ -34,8 +34,9 @@ Lưu thông tin tài khoản người dùng.
 | Column | Data Type | Constraint | Mô tả |
 | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` | `PK`, `AUTO INCREMENT` | Mã người dùng |
-| `username` | `VARCHAR(50)` | `NOT NULL`, `UNIQUE` | Tên đăng nhập / hiển thị |
-| `email` | `VARCHAR(255)` | `NOT NULL`, `UNIQUE` | Địa chỉ Email |
+| `username` | `VARCHAR(50)` | `NOT NULL`, `UNIQUE` | Tên tài khoản đăng nhập (cố định sau khi tạo) |
+| `email` | `VARCHAR(255)` | `NOT NULL`, `UNIQUE` | Địa chỉ Email chuẩn hóa chữ thường (1 email 1 tài khoản, cố định) |
+| `full_name` | `VARCHAR(100)` | `NOT NULL` | Tên hiển thị / Họ tên người dùng (mặc định theo `username` nếu bỏ trống) |
 | `password_hash` | `VARCHAR(255)` | `NOT NULL` | Mật khẩu đã băm (Argon2) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `DEFAULT now()` | Thời điểm tạo tài khoản |
 
@@ -312,6 +313,7 @@ erDiagram
         INTEGER id PK
         VARCHAR username UK
         VARCHAR email UK
+        VARCHAR full_name
         VARCHAR password_hash
         TIMESTAMPTZ created_at
     }

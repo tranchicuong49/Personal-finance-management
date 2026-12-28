@@ -3,7 +3,8 @@
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -33,46 +34,64 @@ def get_user_by_id(db: Session, user_id: int) -> User | None:
 
 
 def get_user_by_username(db: Session, username: str) -> User | None:
-    """Tìm một User trong bảng users theo username."""
-    stmt = select(User).where(User.username == username)
+    """Tìm một User trong bảng users theo username (không phân biệt hoa/thường)."""
+    normalized = username.strip().lower()
+    stmt = select(User).where(func.lower(User.username) == normalized)
     return db.scalar(stmt)
 
 
 def get_user_by_email(db: Session, email: str) -> User | None:
-    """Tìm một User trong bảng users theo email."""
-    stmt = select(User).where(User.email == email)
+    """Tìm một User trong bảng users theo email chuẩn hóa chữ thường (1 email = 1 tài khoản)."""
+    normalized = email.strip().lower()
+    stmt = select(User).where(func.lower(User.email) == normalized)
     return db.scalar(stmt)
 
 
 def register_user(db: Session, user_in: UserCreate) -> UserResponse:
-    """Xử lý nghiệp vụ đăng ký tài khoản mới (UC-01)."""
+    """Xử lý nghiệp vụ đăng ký tài khoản mới, đảm bảo 1 email duy nhất 1 tài khoản (UC-01, BR-03)."""
+    normalized_email = str(user_in.email).strip().lower()
+
     if get_user_by_username(db, user_in.username) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Username đã tồn tại",
         )
 
-    if get_user_by_email(db, str(user_in.email)) is not None:
+    if get_user_by_email(db, normalized_email) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Email đã tồn tại",
+            detail="Email đã được sử dụng cho một tài khoản khác",
         )
 
+    display_name = user_in.full_name if user_in.full_name else user_in.username
     user = User(
         username=user_in.username,
-        email=str(user_in.email),
+        email=normalized_email,
+        full_name=display_name,
         password_hash=hash_password(user_in.password),
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username hoặc Email đã tồn tại",
+        ) from exc
+
     db.refresh(user)
     return UserResponse.model_validate(user)
 
 
 def get_user_by_username_or_email(db: Session, identifier: str) -> User | None:
-    """Tìm một User theo username hoặc email."""
+    """Tìm một User theo username hoặc email (không phân biệt hoa/thường)."""
+    normalized = identifier.strip().lower()
     stmt = select(User).where(
-        or_(User.username == identifier, User.email == identifier)
+        or_(
+            func.lower(User.username) == normalized,
+            func.lower(User.email) == normalized,
+        )
     )
     return db.scalar(stmt)
 

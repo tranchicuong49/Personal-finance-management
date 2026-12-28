@@ -13,7 +13,12 @@ interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   login: (usernameOrEmail: string, password: string) => Promise<void>;
-  register: (username: string, email: string, password: string) => Promise<void>;
+  register: (
+    username: string,
+    email: string,
+    password: string,
+    fullName?: string
+  ) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -69,8 +74,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (username: string, email: string, password: string) => {
-      await api.post("/auth/register", { username, email, password });
+    async (
+      username: string,
+      email: string,
+      password: string,
+      fullName?: string
+    ) => {
+      const cleanedFullName = fullName?.trim();
+      await api.post("/auth/register", {
+        username,
+        email,
+        password,
+        ...(cleanedFullName ? { full_name: cleanedFullName } : {}),
+      });
     },
     []
   );

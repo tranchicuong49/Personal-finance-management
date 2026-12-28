@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 def _validate_username(value: str) -> str:
-    """Kiểm tra và chuẩn hóa username dùng chung cho đăng ký và cập nhật hồ sơ."""
+    """Kiểm tra và chuẩn hóa username khi đăng ký tài khoản (cố định sau khi tạo)."""
     cleaned = value.strip()
     if not cleaned:
         raise ValueError("Username không được để trống")
@@ -17,6 +17,16 @@ def _validate_username(value: str) -> str:
         raise ValueError(
             "Username chỉ được chứa chữ cái, chữ số và các ký tự '_', '.', '-'"
         )
+    return cleaned
+
+
+def _validate_full_name(value: str) -> str:
+    """Kiểm tra và chuẩn hóa tên hiển thị / họ tên (1–100 ký tự sau khi cắt khoảng trắng)."""
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Tên hiển thị không được để trống")
+    if len(cleaned) > 100:
+        raise ValueError("Tên hiển thị tối đa 100 ký tự")
     return cleaned
 
 
@@ -34,12 +44,30 @@ class UserCreate(BaseModel):
 
     username: str = Field(..., min_length=3, max_length=50)
     email: EmailStr = Field(..., max_length=255)
+    full_name: str | None = Field(default=None, max_length=100)
     password: str = Field(..., min_length=8, max_length=128)
 
     @field_validator("username")
     @classmethod
     def validate_username(cls, value: str) -> str:
         return _validate_username(value)
+
+    @field_validator("email", mode="after")
+    @classmethod
+    def normalize_email_lowercase(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("full_name")
+    @classmethod
+    def normalize_optional_full_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) > 100:
+            raise ValueError("Tên hiển thị tối đa 100 ký tự")
+        return cleaned
 
     @field_validator("password")
     @classmethod
@@ -53,6 +81,7 @@ class UserResponse(BaseModel):
     id: int
     username: str
     email: EmailStr
+    full_name: str
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -102,13 +131,13 @@ class MessageResponse(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """Schema nhận dữ liệu cập nhật hồ sơ cá nhân (chỉ cho phép đổi username)."""
+    """Schema nhận dữ liệu cập nhật hồ sơ cá nhân (BR-19: khóa cứng username & email, chỉ cho phép đổi full_name)."""
 
-    username: str = Field(..., min_length=3, max_length=50)
+    full_name: str = Field(..., min_length=1, max_length=100)
 
     model_config = ConfigDict(extra="forbid")
 
-    @field_validator("username")
+    @field_validator("full_name")
     @classmethod
-    def validate_username(cls, value: str) -> str:
-        return _validate_username(value)
+    def validate_full_name(cls, value: str) -> str:
+        return _validate_full_name(value)

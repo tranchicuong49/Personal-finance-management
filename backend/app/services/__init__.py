@@ -75,7 +75,7 @@ from app.services.transaction_service import (
     get_transactions,
     update_transaction,
 )
-from app.services.user_service import UsernameAlreadyExistsError, update_username
+from app.services.user_service import update_full_name
 from app.services.wallet_service import (
     SameWalletTransferError,
     WalletAlreadyExistsError,
@@ -99,8 +99,7 @@ __all__ = [
     "refresh_user_token",
     "logout_user",
     "change_password",
-    "update_username",
-    "UsernameAlreadyExistsError",
+    "update_full_name",
     "category_has_transactions",
     "create_category",
     "get_categories",

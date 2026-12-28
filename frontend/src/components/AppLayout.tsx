@@ -72,13 +72,15 @@ export function AppLayout() {
         <div className="hidden md:block p-4 border-t border-slate-100">
           <div className="flex items-center gap-3 mb-3 px-1">
             <div className="h-9 w-9 rounded-full bg-indigo-100 text-indigo-700 font-semibold flex items-center justify-center text-sm uppercase">
-              {user?.username?.slice(0, 2) || "U"}
+              {(user?.full_name || user?.username)?.slice(0, 2) || "U"}
             </div>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-slate-900 truncate">
-                {user?.username}
+                {user?.full_name || user?.username}
               </p>
-              <p className="text-xs text-slate-500 truncate">{user?.email}</p>
+              <p className="text-xs text-slate-500 truncate">
+                @{user?.username} · {user?.email}
+              </p>
             </div>
           </div>
           <button
