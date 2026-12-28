@@ -1,4 +1,4 @@
-# Personal Finance Management System (PFMS)
+# LYM
 
 **Hệ thống quản lý thu chi cá nhân (Fullstack FastAPI + React TypeScript)**
 
@@ -6,7 +6,7 @@
 
 ## 1. Giới thiệu & Ý tưởng chính
 
-**Personal Finance Management System (PFMS)** là ứng dụng web quản lý tài chính cá nhân cho phép người dùng ghi nhận, phân loại, tìm kiếm và thống kê trực quan các khoản thu nhập và chi tiêu hằng ngày.
+**LYM** là ứng dụng web quản lý tài chính cá nhân cho phép người dùng ghi nhận, phân loại, tìm kiếm và thống kê trực quan các khoản thu nhập và chi tiêu hằng ngày.
 
 Thay vì ghi chép thủ công rời rạc, người dùng có thể theo dõi dòng tiền, cơ cấu chi tiêu theo danh mục và biến động tài chính theo từng tháng trên giao diện web hiện đại.
 

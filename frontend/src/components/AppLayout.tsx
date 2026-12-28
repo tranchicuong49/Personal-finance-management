@@ -35,7 +35,7 @@ export function AppLayout() {
               <Wallet className="h-5 w-5" />
             </div>
             <div>
-              <p className="font-bold text-slate-900 leading-tight">PFMS</p>
+              <p className="font-bold text-slate-900 leading-tight">LYM</p>
               <p className="text-xs text-slate-500">Quản lý thu chi</p>
             </div>
           </div>

@@ -1,1 +1,1 @@
-"""Bộ kiểm thử tự động cho toàn bộ API của hệ thống PFMS."""
+"""Bộ kiểm thử tự động cho toàn bộ API của hệ thống LYM."""

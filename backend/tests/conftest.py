@@ -1,4 +1,4 @@
-"""Cấu hình fixture dùng chung cho bộ kiểm thử Pytest + HTTPX của PFMS."""
+"""Cấu hình fixture dùng chung cho bộ kiểm thử Pytest + HTTPX của LYM."""
 
 import asyncio
 from collections.abc import Callable, Generator

@@ -1,9 +1,9 @@
-# Đặc tả Use Case – Hệ thống Quản lý Thu Chi Cá nhân (PFMS)
+# Đặc tả Use Case – Hệ thống Quản lý Thu Chi Cá nhân (LYM)
 
 **Phiên bản:** 1.0 (Nâng cấp mở rộng từ v0: 23 UC → 44 UC)  
 **Phạm vi:** Backend RESTful API (FastAPI + PostgreSQL)
 
-Tài liệu này tổng hợp và mô tả chi tiết các tác nhân (Actor), quyền hạn, giới hạn, sơ đồ phân rã, quy tắc nghiệp vụ (Business Rules) và danh sách **44 Use Case** thuộc **9 nhóm chức năng** của hệ thống **Personal Finance Management System (PFMS)** phiên bản 1.0:
+Tài liệu này tổng hợp và mô tả chi tiết các tác nhân (Actor), quyền hạn, giới hạn, sơ đồ phân rã, quy tắc nghiệp vụ (Business Rules) và danh sách **44 Use Case** thuộc **9 nhóm chức năng** của hệ thống **LYM** phiên bản 1.0:
 - **Nền tảng cốt lõi (v0 – 23 UC: `UC-01` → `UC-23`):** Xác thực, Hồ sơ cá nhân, Danh mục, Giao dịch thu chi và Thống kê cơ bản.
 - **Mở rộng nâng cao (v1 – 21 UC: `UC-24` → `UC-44`):** Quản lý Đa Ví & Chuyển tiền nội bộ, Ngân sách & Cảnh báo chi tiêu, Giao dịch định kỳ tự động, Xuất báo cáo CSV & Phân tích xu hướng dòng tiền, và Quản lý Sổ nợ (Đi vay / Cho vay).
 

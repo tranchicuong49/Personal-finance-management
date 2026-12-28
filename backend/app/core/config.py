@@ -6,9 +6,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Quản lý cấu hình tập trung của ứng dụng PFMS."""
+    """Quản lý cấu hình tập trung của ứng dụng LYM."""
 
-    APP_NAME: str = "Personal Finance Management System (PFMS)"
+    APP_NAME: str = "LYM"
     APP_VERSION: str = "0.1.0"
 
     DATABASE_URL: str

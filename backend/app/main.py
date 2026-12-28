@@ -32,7 +32,7 @@ app.add_middleware(
 @app.get("/", tags=["Health"])
 def root():
     return {
-        "message": "Welcome to Personal Finance Management System (PFMS) API",
+        "message": "Welcome to LYM API",
         "docs": "/docs",
     }
 

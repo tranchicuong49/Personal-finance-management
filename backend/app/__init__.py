@@ -1,1 +1,1 @@
-"""Package chính của ứng dụng Personal Finance Management System (PFMS)."""
+"""Package chính của ứng dụng quản lý tài chính cá nhân LYM."""

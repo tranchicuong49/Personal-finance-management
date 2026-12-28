@@ -38,7 +38,7 @@ export function LoginPage() {
           <div className="h-12 w-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-sm mb-3">
             <Wallet className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">Đăng nhập vào PFMS</h1>
+          <h1 className="text-xl font-bold text-slate-900">Đăng nhập vào LYM</h1>
           <p className="text-sm text-slate-500 mt-1">
             Quản lý thu nhập và chi tiêu cá nhân thông minh
           </p>

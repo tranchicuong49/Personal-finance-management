@@ -1,10 +1,10 @@
-# Thiết kế Cơ sở dữ liệu (Database Design) – PFMS
+# Thiết kế Cơ sở dữ liệu (Database Design) – LYM
 
-**Dự án:** Personal Finance Management System (PFMS)  
+**Dự án:** LYM (Hệ thống Quản lý Thu Chi Cá nhân)  
 **Phiên bản:** 1.0 (Nâng cấp mở rộng từ v0: 4 bảng → 10 bảng, đáp ứng 44 Use Cases)  
 **Hệ quản trị CSDL:** PostgreSQL (Quản lý schema qua SQLAlchemy + Alembic)
 
-Tài liệu này mô tả chi tiết thiết kế cơ sở dữ liệu thống nhất cho phiên bản 1.0 mở rộng của hệ thống PFMS, đảm bảo **tương thích ngược 100%** với dữ liệu v0, bảo vệ cô lập dữ liệu đa người dùng bằng **Composite Foreign Keys** và lưu trữ tiền tệ chính xác bằng `NUMERIC(15,2)`.
+Tài liệu này mô tả chi tiết thiết kế cơ sở dữ liệu thống nhất cho phiên bản 1.0 mở rộng của hệ thống LYM, đảm bảo **tương thích ngược 100%** với dữ liệu v0, bảo vệ cô lập dữ liệu đa người dùng bằng **Composite Foreign Keys** và lưu trữ tiền tệ chính xác bằng `NUMERIC(15,2)`.
 
 ---
 
