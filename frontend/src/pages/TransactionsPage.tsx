@@ -7,12 +7,12 @@ import {
   Plus,
   Repeat,
   RotateCcw,
-  Search,
   Trash2,
   Wallet,
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { DateRangePicker } from "../components/DateRangePicker";
 import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import {
@@ -39,35 +39,13 @@ export function TransactionsPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
 
-  // Bộ lọc đa tiêu chí (UC-16)
+  // Bộ lọc gọn trên 1 hàng (Khoảng ngày 2 chạm, Ví, Loại, Danh mục, Sắp xếp)
   const [order, setOrder] = useState<"desc" | "asc">("desc");
   const [filterType, setFilterType] = useState<"" | TransactionType>("");
   const [filterCategoryId, setFilterCategoryId] = useState<string>("");
   const [filterWalletId, setFilterWalletId] = useState<string>("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [keywordInput, setKeywordInput] = useState("");
-  const [minAmountInput, setMinAmountInput] = useState("");
-  const [maxAmountInput, setMaxAmountInput] = useState("");
-
-  // Debounce từ khóa & khoảng tiền 350ms để gõ mượt không bắn request liên tục
-  const [debouncedFilters, setDebouncedFilters] = useState({
-    keyword: "",
-    minAmount: "",
-    maxAmount: "",
-  });
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedFilters({
-        keyword: keywordInput.trim(),
-        minAmount: minAmountInput.trim(),
-        maxAmount: maxAmountInput.trim(),
-      });
-      setPage(1);
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [keywordInput, minAmountInput, maxAmountInput]);
 
   const [loading, setLoading] = useState(true);
   const [exportingCsv, setExportingCsv] = useState(false);
@@ -138,9 +116,6 @@ export function TransactionsPage() {
     if (filterWalletId) params.wallet_id = Number(filterWalletId);
     if (dateFrom) params.date_from = dateFrom;
     if (dateTo) params.date_to = dateTo;
-    if (debouncedFilters.keyword) params.keyword = debouncedFilters.keyword;
-    if (debouncedFilters.minAmount) params.min_amount = debouncedFilters.minAmount;
-    if (debouncedFilters.maxAmount) params.max_amount = debouncedFilters.maxAmount;
     return params;
   }, [
     order,
@@ -149,7 +124,6 @@ export function TransactionsPage() {
     filterWalletId,
     dateFrom,
     dateTo,
-    debouncedFilters,
   ]);
 
   const fetchTransactions = useCallback(async () => {
@@ -379,31 +353,28 @@ export function TransactionsPage() {
     }
   };
 
-  const resetFilters = () => {
-    setFilterType("");
-    setFilterCategoryId("");
-    setFilterWalletId("");
-    setDateFrom("");
-    setDateTo("");
-    setKeywordInput("");
-    setMinAmountInput("");
-    setMaxAmountInput("");
-    setDebouncedFilters({ keyword: "", minAmount: "", maxAmount: "" });
-    setOrder("desc");
-    setPage(1);
-  };
-
   const hasActiveFilters = Boolean(
     filterType ||
       filterCategoryId ||
       filterWalletId ||
       dateFrom ||
       dateTo ||
-      keywordInput.trim() ||
-      minAmountInput.trim() ||
-      maxAmountInput.trim() ||
       order !== "desc"
   );
+
+  const handleReloadOrReset = () => {
+    if (hasActiveFilters || page !== 1) {
+      setFilterType("");
+      setFilterCategoryId("");
+      setFilterWalletId("");
+      setDateFrom("");
+      setDateTo("");
+      setOrder("desc");
+      setPage(1);
+    } else {
+      void fetchTransactions();
+    }
+  };
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -415,7 +386,7 @@ export function TransactionsPage() {
             Lịch sử giao dịch
           </h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-            Ghi nhận thu chi gắn với từng ví tiền, tìm kiếm nâng cao và xuất báo cáo CSV
+            Ghi nhận thu chi gắn với từng ví tiền, lọc nhanh theo kỳ và xuất báo cáo CSV
           </p>
         </div>
 
@@ -440,178 +411,105 @@ export function TransactionsPage() {
         </div>
       </div>
 
-      {/* Bộ lọc đa chiều nâng cao (UC-16: Từ khóa, Ví, Danh mục, Khoảng ngày & Khoảng tiền) */}
-      <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-4 sm:p-5 shadow-xs space-y-3">
-        {/* Hàng 1: Tìm kiếm từ khóa + Ví tiền + Loại + Danh mục */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Tìm theo mô tả / danh mục
-            </label>
-            <div className="relative">
-              <Search className="h-4 w-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={keywordInput}
-                onChange={(e) => setKeywordInput(e.target.value)}
-                placeholder="Gõ từ khóa cần tìm..."
-                className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 pl-9 pr-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
-              />
-            </div>
-          </div>
+      {/* Thanh truy vấn gọn trên 1 hàng: Logo Lịch (2 chạm) -> Nguồn ví -> Loại giao dịch -> Danh mục -> Sắp xếp -> Tải lại */}
+      <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-3.5 sm:p-4 shadow-xs">
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-2.5">
+          {/* 1. Ô Logo Lịch chọn khoảng ngày 2 chạm */}
+          <DateRangePicker
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onChange={(nextFrom, nextTo) => {
+              setDateFrom(nextFrom);
+              setDateTo(nextTo);
+              setPage(1);
+            }}
+          />
 
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Nguồn ví
-            </label>
-            <select
-              value={filterWalletId}
-              onChange={(e) => {
-                setFilterWalletId(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 py-2 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
-            >
-              <option value="">Tất cả các ví</option>
-              {wallets.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                  {w.is_archived ? " (Lưu trữ)" : ""}
+          {/* 2. Nguồn ví */}
+          <select
+            value={filterWalletId}
+            aria-label="Nguồn ví"
+            onChange={(e) => {
+              setFilterWalletId(e.target.value);
+              setPage(1);
+            }}
+            className="h-[38px] flex-1 min-w-[140px] rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
+          >
+            <option value="">Tất cả các ví</option>
+            {wallets.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+                {w.is_archived ? " (Lưu trữ)" : ""}
+              </option>
+            ))}
+          </select>
+
+          {/* 3. Loại giao dịch */}
+          <select
+            value={filterType}
+            aria-label="Loại giao dịch"
+            onChange={(e) => {
+              setFilterType(e.target.value as "" | TransactionType);
+              setPage(1);
+            }}
+            className="h-[38px] flex-1 min-w-[130px] rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
+          >
+            <option value="">Tất cả loại</option>
+            <option value="expense">Chi tiêu</option>
+            <option value="income">Thu nhập</option>
+          </select>
+
+          {/* 4. Danh mục */}
+          <select
+            value={filterCategoryId}
+            aria-label="Danh mục"
+            onChange={(e) => {
+              setFilterCategoryId(e.target.value);
+              setPage(1);
+            }}
+            className="h-[38px] flex-1 min-w-[150px] rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
+          >
+            <option value="">Tất cả danh mục</option>
+            {categories
+              .filter((c) => !filterType || c.type === filterType)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.type === "income" ? "Thu" : "Chi"})
                 </option>
               ))}
-            </select>
-          </div>
+          </select>
 
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Loại giao dịch
-            </label>
-            <select
-              value={filterType}
-              onChange={(e) => {
-                setFilterType(e.target.value as "" | TransactionType);
-                setPage(1);
-              }}
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 py-2 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
-            >
-              <option value="">Tất cả loại</option>
-              <option value="expense">Chi tiêu</option>
-              <option value="income">Thu nhập</option>
-            </select>
-          </div>
+          {/* 5. Sắp xếp */}
+          <select
+            value={order}
+            aria-label="Sắp xếp ngày"
+            onChange={(e) => {
+              setOrder(e.target.value as "desc" | "asc");
+              setPage(1);
+            }}
+            className="h-[38px] w-[128px] sm:w-[136px] shrink-0 rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
+          >
+            <option value="desc">Mới nhất</option>
+            <option value="asc">Cũ nhất</option>
+          </select>
 
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Danh mục
-            </label>
-            <select
-              value={filterCategoryId}
-              onChange={(e) => {
-                setFilterCategoryId(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 py-2 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
-            >
-              <option value="">Tất cả danh mục</option>
-              {categories
-                .filter((c) => !filterType || c.type === filterType)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.type === "income" ? "Thu" : "Chi"})
-                  </option>
-                ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Hàng 2: Khoảng ngày + Khoảng số tiền + Sắp xếp + Reset */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Từ ngày
-            </label>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Đến ngày
-            </label>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Số tiền từ (VNĐ)
-            </label>
-            <MoneyInput
-              allowZero
-              value={minAmountInput}
-              onValueChange={setMinAmountInput}
-              placeholder="0"
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Đến số tiền (VNĐ)
-            </label>
-            <MoneyInput
-              allowZero
-              value={maxAmountInput}
-              onValueChange={setMaxAmountInput}
-              placeholder="Không giới hạn"
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
-              <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-                Sắp xếp ngày
-              </label>
-              <select
-                value={order}
-                onChange={(e) => {
-                  setOrder(e.target.value as "desc" | "asc");
-                  setPage(1);
-                }}
-                className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 py-2 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
-              >
-                <option value="desc">Mới nhất</option>
-                <option value="asc">Cũ nhất</option>
-              </select>
-            </div>
-            <button
-              type="button"
-              onClick={resetFilters}
-              title="Đặt lại toàn bộ bộ lọc"
-              className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
-                hasActiveFilters
-                  ? "border-amber-400 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20"
-                  : "border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-              }`}
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
-          </div>
+          {/* 6. Ô Tải lại / Đặt lại bộ lọc */}
+          <button
+            type="button"
+            onClick={handleReloadOrReset}
+            title={
+              hasActiveFilters
+                ? "Đặt lại bộ lọc & tải lại"
+                : "Tải lại danh sách giao dịch"
+            }
+            className={`h-[38px] w-[38px] shrink-0 inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+              hasActiveFilters
+                ? "border-amber-400 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20"
+                : "border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
