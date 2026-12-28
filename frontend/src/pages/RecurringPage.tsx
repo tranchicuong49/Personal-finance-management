@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  CalendarClock,
   Clock,
-  PauseCircle,
   Pencil,
   Play,
   Plus,
@@ -373,8 +371,6 @@ export function RecurringPage() {
     }
   };
 
-  const pausedCount = Math.max(0, rulesData.total - rulesData.active_count);
-
   return (
     <div className="space-y-6">
       {/* Header & Cụm nút thao tác */}
@@ -435,76 +431,6 @@ export function RecurringPage() {
           {successMsg}
         </div>
       )}
-
-      {/* 3 Thẻ Chỉ số Tổng quan Định kỳ (UC-34) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-amber-400/50 dark:border-amber-400/30 ring-1 ring-amber-400/15 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-zinc-600 dark:text-zinc-300">
-              Lịch đang hoạt động
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-[#F5B800]/20 text-amber-700 dark:text-amber-300 flex items-center justify-center">
-              <Repeat className="h-5 w-5" />
-            </div>
-          </div>
-          <p className="text-2xl font-extrabold text-zinc-900 dark:text-amber-300">
-            {loading ? "..." : `${rulesData.active_count} mẫu đang bật`}
-          </p>
-          <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">
-            Trên tổng số {rulesData.total} mẫu giao dịch định kỳ
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-              Đến hạn cần chạy hôm nay
-            </span>
-            <div
-              className={`h-9 w-9 rounded-xl flex items-center justify-center ${
-                rulesData.due_count > 0
-                  ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-              }`}
-            >
-              <CalendarClock className="h-5 w-5" />
-            </div>
-          </div>
-          <p
-            className={`text-2xl font-bold ${
-              rulesData.due_count > 0
-                ? "text-amber-600 dark:text-amber-400"
-                : "text-emerald-600 dark:text-emerald-400"
-            }`}
-          >
-            {loading
-              ? "..."
-              : rulesData.due_count > 0
-              ? `${rulesData.due_count} mẫu chờ chạy`
-              : "Đã đồng bộ đủ"}
-          </p>
-          <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">
-            Cơ chế Idempotent không bao giờ sinh trùng giao dịch
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-              Đang tạm dừng / Đã kết thúc
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 flex items-center justify-center">
-              <PauseCircle className="h-5 w-5" />
-            </div>
-          </div>
-          <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-            {loading ? "..." : `${pausedCount} mẫu tạm dừng`}
-          </p>
-          <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">
-            Có thể gạt công tắc kích hoạt lại bất cứ lúc nào
-          </p>
-        </div>
-      </div>
 
       {/* Thanh Bộ lọc Trạng thái / Loại / Chu kỳ (UC-34) */}
       <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
