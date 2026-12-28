@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Debt Management - UC-39, UC-40, UC-41 & UC-42."""
+"""Kiểm thử nhóm Debt Management - UC-39, UC-40, UC-41, UC-42 & UC-43."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -735,3 +735,225 @@ def test_update_debt_guards_auto_settlement_wallet_sync_and_isolation_uc42(
     ):
         resp = client.patch(f"/debts/{debt_id}", headers=headers_a, json=bad_patch)
         assert resp.status_code == 422, bad_patch
+
+
+def test_record_debt_payment_partial_full_wallet_sync_and_guards_uc43(
+    client,
+    make_user_and_headers,
+):
+    """UC-43 (BR-01, BR-16, BR-25, BR-26, BR-35, BR-36, BR-38): Ghi nhận trả nợ nhiều đợt qua các ví khác nhau, chặn trả lố dư nợ, tự động settled và bảo toàn thống kê thu/chi."""
+    # Guest chưa xác thực -> 401
+    assert (
+        client.post(
+            "/debts/1/payments",
+            json={"amount": "100000.00", "payment_date": "2026-12-28"},
+        ).status_code
+        == 401
+    )
+
+    _, headers_a = make_user_and_headers("payd_a", "payda@example.com")
+    _, headers_b = make_user_and_headers("payd_b", "paydb@example.com")
+
+    # Khoản nợ không tồn tại -> 404
+    assert (
+        client.post(
+            "/debts/99999/payments",
+            headers=headers_a,
+            json={"amount": "100000.00", "payment_date": "2026-12-28"},
+        ).status_code
+        == 404
+    )
+
+    w_cash = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Tiền mặt", "type": "cash", "initial_balance": "5000000.00"},
+    ).json()
+    w_bank = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Vietcombank", "type": "bank", "initial_balance": "10000000.00"},
+    ).json()
+    w_salary = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví Lương", "type": "bank", "initial_balance": "3000000.00"},
+    ).json()
+    w_b = client.post(
+        "/wallets",
+        headers=headers_b,
+        json={"name": "Ví User B", "type": "cash", "initial_balance": "2000000.00"},
+    ).json()
+
+    today = date.today()
+    ten_days_ago = (today - timedelta(days=10)).isoformat()
+    yesterday = (today - timedelta(days=1)).isoformat()
+
+    # --- Kịch bản A: Cho vay (lend) 4,000,000 từ Tiền mặt (còn 1,000,000), quá hạn hôm qua ---
+    lend = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Vũ Hải Nam",
+            "type": "lend",
+            "principal_amount": "4000000.00",
+            "wallet_id": w_cash["id"],
+            "start_date": ten_days_ago,
+            "due_date": yesterday,
+        },
+    ).json()
+    lend_id = lend["id"]
+    assert lend["is_overdue"] is True
+
+    # 1. Thu nợ Đợt 1: 1,500,000 chuyển khoản về Vietcombank (khác ví xuất tiền ban đầu!)
+    p1_resp = client.post(
+        f"/debts/{lend_id}/payments",
+        headers=headers_a,
+        json={
+            "amount": "1500000.00",
+            "payment_date": yesterday,
+            "wallet_id": w_bank["id"],
+            "note": "  Thu nợ đợt 1 qua chuyển khoản  ",
+        },
+    )
+    assert p1_resp.status_code == 200
+    p1 = p1_resp.json()
+    assert p1["status"] == "ongoing"
+    assert Decimal(p1["paid_amount"]) == Decimal("1500000.00")
+    assert Decimal(p1["remaining_amount"]) == Decimal("2500000.00")
+    assert Decimal(p1["progress_percentage"]) == Decimal("37.50")
+    assert p1["is_overdue"] is True
+    assert len(p1["payments"]) == 1
+    assert p1["payments"][0]["note"] == "Thu nợ đợt 1 qua chuyển khoản"
+    assert p1["payments"][0]["wallet_id"] == w_bank["id"]
+
+    # Vietcombank tăng từ 10tr lên 11.5tr; Tiền mặt vẫn giữ 1tr
+    assert Decimal(
+        client.get(f"/wallets/{w_bank['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("11500000.00")
+    assert Decimal(
+        client.get(f"/wallets/{w_cash['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("1000000.00")
+
+    # 2. BR-35: Trả vượt quá dư nợ còn lại (2,500,000.01 > 2,500,000.00) -> 400 Bad Request
+    overpay = client.post(
+        f"/debts/{lend_id}/payments",
+        headers=headers_a,
+        json={
+            "amount": "2500000.01",
+            "payment_date": today.isoformat(),
+            "wallet_id": w_bank["id"],
+        },
+    )
+    assert overpay.status_code == 400
+
+    # 3. Thu nợ Đợt 2: Trả nốt đúng 2,500,000.00 (không gắn ví) -> Tự động settled (BR-36) & tắt cờ quá hạn (BR-38)!
+    p2_resp = client.post(
+        f"/debts/{lend_id}/payments",
+        headers=headers_a,
+        json={
+            "amount": "2500000.00",
+            "payment_date": today.isoformat(),
+            "note": "   ",
+        },
+    )
+    assert p2_resp.status_code == 200
+    p2 = p2_resp.json()
+    assert p2["status"] == "settled"
+    assert Decimal(p2["paid_amount"]) == Decimal("4000000.00")
+    assert Decimal(p2["remaining_amount"]) == Decimal("0.00")
+    assert Decimal(p2["progress_percentage"]) == Decimal("100.00")
+    assert p2["is_overdue"] is False
+    assert len(p2["payments"]) == 2
+    assert p2["payments"][1]["note"] is None
+    assert p2["payments"][1]["wallet_id"] is None
+
+    # 4. BR-35: Khoản nợ đã settled không cho phép thanh toán thêm -> 400 Bad Request
+    after_settled = client.post(
+        f"/debts/{lend_id}/payments",
+        headers=headers_a,
+        json={"amount": "10000.00", "payment_date": today.isoformat()},
+    )
+    assert after_settled.status_code == 400
+
+    # --- Kịch bản B: Đi vay (borrow) không gắn ví gốc, trả nợ từ Ví Lương -> trừ Ví Lương & khóa xóa Ví Lương ---
+    borrow = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Chú Tư",
+            "type": "borrow",
+            "principal_amount": "2000000.00",
+            "start_date": ten_days_ago,
+        },
+    ).json()
+    borrow_id = borrow["id"]
+
+    bp_resp = client.post(
+        f"/debts/{borrow_id}/payments",
+        headers=headers_a,
+        json={
+            "amount": "800000.00",
+            "payment_date": today.isoformat(),
+            "wallet_id": w_salary["id"],
+            "note": "Trả bớt đợt 1",
+        },
+    )
+    assert bp_resp.status_code == 200
+    assert Decimal(bp_resp.json()["remaining_amount"]) == Decimal("1200000.00")
+
+    # BR-25: Ví Lương 3,000,000 - 800,000 (trả nợ khoản borrow) = 2,200,000.00
+    assert Decimal(
+        client.get(f"/wallets/{w_salary['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("2200000.00")
+
+    # BR-26: Ví Lương đã tham gia thanh toán nợ (debt_payments) -> không được xóa (409 Conflict)
+    assert client.delete(f"/wallets/{w_salary['id']}", headers=headers_a).status_code == 409
+
+    # BR-16: Các đợt thu/trả nợ hoàn toàn tách biệt, không làm sai lệch báo cáo Thu - Chi tiêu dùng
+    assert client.get("/statistics/balance", headers=headers_a).json() == {
+        "total_income": "0.00",
+        "total_expense": "0.00",
+        "balance": "0.00",
+    }
+
+    # --- Kịch bản C: Cô lập dữ liệu User (BR-01) & Validation (422) ---
+    assert (
+        client.post(
+            f"/debts/{borrow_id}/payments",
+            headers=headers_a,
+            json={
+                "amount": "100000.00",
+                "payment_date": today.isoformat(),
+                "wallet_id": w_b["id"],
+            },
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/debts/{borrow_id}/payments",
+            headers=headers_b,
+            json={"amount": "100000.00", "payment_date": today.isoformat()},
+        ).status_code
+        == 404
+    )
+
+    for bad_pay in (
+        {"amount": "0", "payment_date": today.isoformat()},
+        {"amount": "-50000", "payment_date": today.isoformat()},
+        {"amount": "100.123", "payment_date": today.isoformat()},
+        {"amount": "100000"},
+    ):
+        r = client.post(
+            f"/debts/{borrow_id}/payments",
+            headers=headers_a,
+            json=bad_pay,
+        )
+        assert r.status_code == 422, bad_pay

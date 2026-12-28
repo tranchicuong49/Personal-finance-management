@@ -1,4 +1,4 @@
-"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-42)."""
+"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-43)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from app.schemas.debt import (
     DebtCreate,
     DebtDetailResponse,
     DebtListResponse,
+    DebtPaymentCreate,
     DebtResponse,
     DebtStatus,
     DebtType,
@@ -18,11 +19,13 @@ from app.schemas.debt import (
 from app.services.debt_service import (
     DebtInvalidDateRangeError,
     DebtNotFoundError,
+    DebtPaymentExceedsRemainingError,
     DebtPrincipalBelowPaidError,
     DebtWalletNotFoundError,
     create_debt,
     get_debt_detail,
     get_debts,
+    record_debt_payment,
     update_debt,
 )
 
@@ -119,6 +122,33 @@ def update_user_debt(
     try:
         return update_debt(db, current_user, debt_id, data)
     except (DebtInvalidDateRangeError, DebtPrincipalBelowPaidError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except (DebtNotFoundError, DebtWalletNotFoundError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/{debt_id}/payments",
+    response_model=DebtDetailResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Ghi nhận một đợt trả nợ / thu hồi nợ (UC-43)",
+)
+def create_user_debt_payment(
+    debt_id: int,
+    data: DebtPaymentCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DebtDetailResponse:
+    """Ghi nhận một đợt thanh toán vào sổ nợ, đồng bộ số dư ví liên kết và tự động chuyển trạng thái settled khi trả đủ 100%."""
+    try:
+        return record_debt_payment(db, current_user, debt_id, data)
+    except DebtPaymentExceedsRemainingError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),

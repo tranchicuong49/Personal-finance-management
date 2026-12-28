@@ -29,11 +29,13 @@ from app.services.category_service import (
 from app.services.debt_service import (
     DebtInvalidDateRangeError,
     DebtNotFoundError,
+    DebtPaymentExceedsRemainingError,
     DebtPrincipalBelowPaidError,
     DebtWalletNotFoundError,
     create_debt,
     get_debt_detail,
     get_debts,
+    record_debt_payment,
     update_debt,
 )
 from app.services.recurring_service import (
@@ -162,9 +164,11 @@ __all__ = [
     "DebtInvalidDateRangeError",
     "DebtNotFoundError",
     "DebtPrincipalBelowPaidError",
+    "DebtPaymentExceedsRemainingError",
     "DebtWalletNotFoundError",
     "create_debt",
     "get_debts",
     "get_debt_detail",
     "update_debt",
+    "record_debt_payment",
 ]

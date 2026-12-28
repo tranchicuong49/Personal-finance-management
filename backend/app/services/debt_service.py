@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-42)."""
+"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-43)."""
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
@@ -15,6 +15,7 @@ from app.schemas.debt import (
     DebtCreate,
     DebtDetailResponse,
     DebtListResponse,
+    DebtPaymentCreate,
     DebtPaymentResponse,
     DebtResponse,
     DebtStatus,
@@ -48,6 +49,10 @@ class DebtNotFoundError(Exception):
 
 class DebtPrincipalBelowPaidError(Exception):
     """Ngoại lệ phát sinh khi cập nhật giảm principal_amount thấp hơn tổng tiền đã thanh toán (BR-37)."""
+
+
+class DebtPaymentExceedsRemainingError(Exception):
+    """Ngoại lệ phát sinh khi số tiền thanh toán vượt quá dư nợ còn lại hoặc khoản nợ đã tất toán (BR-35)."""
 
 
 def _verify_user_wallet(
@@ -308,6 +313,26 @@ def get_debts(
     )
 
 
+def _list_debt_payments(
+    db: Session,
+    current_user: User,
+    debt_id: int,
+) -> list[DebtPayment]:
+    """Lấy danh sách các đợt thanh toán của một khoản nợ theo trình tự thời gian (payment_date ASC, id ASC)."""
+    payments_stmt = (
+        select(DebtPayment)
+        .where(
+            DebtPayment.debt_id == debt_id,
+            DebtPayment.user_id == current_user.id,
+        )
+        .order_by(
+            DebtPayment.payment_date.asc(),
+            DebtPayment.id.asc(),
+        )
+    )
+    return list(db.scalars(payments_stmt).all())
+
+
 def get_debt_detail(
     db: Session,
     current_user: User,
@@ -322,18 +347,7 @@ def get_debt_detail(
     if debt is None:
         raise DebtNotFoundError("Không tìm thấy khoản nợ")
 
-    payments_stmt = (
-        select(DebtPayment)
-        .where(
-            DebtPayment.debt_id == debt.id,
-            DebtPayment.user_id == current_user.id,
-        )
-        .order_by(
-            DebtPayment.payment_date.asc(),
-            DebtPayment.id.asc(),
-        )
-    )
-    payments = list(db.scalars(payments_stmt).all())
+    payments = _list_debt_payments(db, current_user, debt.id)
     return _build_debt_detail_response(debt, payments)
 
 
@@ -408,3 +422,66 @@ def update_debt(
 
     db.refresh(debt)
     return _build_debt_response(debt, paid_amount=paid_val)
+
+
+def record_debt_payment(
+    db: Session,
+    current_user: User,
+    debt_id: int,
+    data: DebtPaymentCreate,
+) -> DebtDetailResponse:
+    """Ghi nhận một đợt trả nợ / thu nợ, kiểm tra trần dư nợ (BR-35) và tự động tất toán khi trả đủ 100% (BR-36) (UC-43)."""
+    debt_stmt = (
+        select(Debt)
+        .where(
+            Debt.id == debt_id,
+            Debt.user_id == current_user.id,
+        )
+        .with_for_update()
+    )
+    debt = db.scalar(debt_stmt)
+    if debt is None:
+        raise DebtNotFoundError("Không tìm thấy khoản nợ")
+
+    principal_val = _quantize_decimal(debt.principal_amount)
+    current_paid = _get_debt_paid_amount(db, current_user, debt.id)
+    remaining_val = _quantize_decimal(principal_val - current_paid)
+    payment_amount = _quantize_decimal(data.amount)
+
+    if debt.status == "settled" or remaining_val <= ZERO_DECIMAL:
+        raise DebtPaymentExceedsRemainingError("Khoản nợ này đã được tất toán đủ")
+
+    if payment_amount > remaining_val:
+        raise DebtPaymentExceedsRemainingError(
+            "Số tiền thanh toán không được vượt quá dư nợ còn lại"
+        )
+
+    _verify_user_wallet(db, current_user, data.wallet_id)
+
+    payment = DebtPayment(
+        debt_id=debt.id,
+        user_id=current_user.id,
+        wallet_id=data.wallet_id,
+        amount=payment_amount,
+        payment_date=data.payment_date,
+        note=data.note,
+    )
+    db.add(payment)
+
+    new_paid = _quantize_decimal(current_paid + payment_amount)
+    if new_paid == principal_val:
+        debt.status = "settled"
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if data.wallet_id is not None:
+            _verify_user_wallet(db, current_user, data.wallet_id)
+        raise DebtPaymentExceedsRemainingError(
+            "Dữ liệu đợt thanh toán nợ không hợp lệ"
+        ) from exc
+
+    db.refresh(debt)
+    payments = _list_debt_payments(db, current_user, debt.id)
+    return _build_debt_detail_response(debt, payments)

@@ -1,4 +1,4 @@
-"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho Sổ nợ - Debt (UC-39..UC-42)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật, thanh toán và phản hồi cho Sổ nợ - Debt (UC-39..UC-43)."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -118,6 +118,26 @@ class DebtResponse(BaseModel):
     created_at: datetime
 
 
+class DebtPaymentCreate(BaseModel):
+    """Schema nhận dữ liệu ghi nhận một đợt trả nợ hoặc thu hồi nợ (UC-43)."""
+
+    amount: Decimal = Field(
+        ...,
+        gt=Decimal("0"),
+        lt=Decimal("10000000000000"),
+        max_digits=15,
+        decimal_places=2,
+    )
+    payment_date: date
+    wallet_id: int | None = Field(default=None, gt=0)
+    note: str | None = None
+
+    @field_validator("note")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value)
+
+
 class DebtPaymentResponse(BaseModel):
     """Schema phản hồi thông tin một đợt thanh toán nợ trong lịch sử trả góp (không chứa user_id)."""
 
@@ -131,7 +151,7 @@ class DebtPaymentResponse(BaseModel):
 
 
 class DebtDetailResponse(DebtResponse):
-    """Schema phản hồi chi tiết một khoản nợ kèm lịch sử từng đợt thanh toán (UC-41)."""
+    """Schema phản hồi chi tiết một khoản nợ kèm lịch sử từng đợt thanh toán (UC-41, UC-43)."""
 
     payments: list[DebtPaymentResponse]
 
