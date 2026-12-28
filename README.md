@@ -76,9 +76,9 @@ personal-finance-management/
 │
 ├── frontend/                    # Phần Frontend Web (React + TypeScript + Vite)
 │   ├── src/
-│   │   ├── components/          # AppLayout (Sidebar) và ProtectedRoute
-│   │   ├── contexts/            # AuthContext quản lý đăng nhập & khôi phục phiên F5
-│   │   ├── lib/                 # Axios client + Interceptor tự refresh token & hàm định dạng
+│   │   ├── components/          # AppLayout (Sidebar Đen – Vàng + Sáng/Tối) và ProtectedRoute
+│   │   ├── contexts/            # AuthContext & ThemeContext (Light/Dark Mode)
+│   │   ├── lib/                 # Axios client, hàm định dạng & bảng màu biểu đồ chartTheme
 │   │   ├── pages/               # Login, Register, Dashboard, Transactions, Categories, Profile
 │   │   ├── types/               # TypeScript interfaces khớp với API Backend
 │   │   ├── App.tsx              # Cấu hình định tuyến React Router

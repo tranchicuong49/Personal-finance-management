@@ -98,14 +98,14 @@ export function CategoriesPage() {
   ) => {
     const isExpense = sectionType === "expense";
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col">
+      <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-6 shadow-xs flex flex-col">
         <div className="flex items-center justify-between gap-3 mb-5">
           <div className="flex items-center gap-2.5">
             <div
               className={`h-9 w-9 rounded-xl flex items-center justify-center ${
                 isExpense
-                  ? "bg-rose-50 text-rose-600"
-                  : "bg-emerald-50 text-emerald-600"
+                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
               }`}
             >
               {isExpense ? (
@@ -115,14 +115,16 @@ export function CategoriesPage() {
               )}
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-              <p className="text-xs text-slate-500">{subtitle}</p>
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                {title}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">{subtitle}</p>
             </div>
           </div>
 
           <button
             onClick={() => openCreateModal(sectionType)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium px-3 py-1.5 text-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-[#F5B800] hover:text-[#111318] dark:hover:bg-[#F5B800] dark:hover:text-[#111318] text-zinc-800 dark:text-zinc-200 font-semibold px-3 py-1.5 text-xs transition-colors cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             Thêm
@@ -130,21 +132,21 @@ export function CategoriesPage() {
         </div>
 
         {items.length === 0 ? (
-          <div className="py-10 text-center text-sm text-slate-400 border border-dashed border-slate-200 rounded-xl">
+          <div className="py-10 text-center text-sm text-zinc-400 dark:text-zinc-500 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl">
             Chưa có danh mục nào
           </div>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
             {items.map((cat) => (
               <li
                 key={cat.id}
                 className="py-3 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 truncate">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
                     {cat.name}
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-zinc-400 dark:text-zinc-500">
                     Tạo ngày {formatDate(cat.created_at)}
                   </p>
                 </div>
@@ -152,14 +154,14 @@ export function CategoriesPage() {
                   <button
                     onClick={() => openEditModal(cat)}
                     title="Chỉnh sửa"
-                    className="p-2 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                    className="p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
                   <button
                     onClick={() => handleDelete(cat)}
                     title="Xóa"
-                    className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    className="p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -176,28 +178,30 @@ export function CategoriesPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Danh mục thu chi</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+            Danh mục thu chi
+          </h1>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
             Tổ chức các danh mục thu nhập và chi tiêu của riêng bạn
           </p>
         </div>
         <button
           onClick={() => openCreateModal("expense")}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 text-sm shadow-xs transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#EAB308] text-[#111318] font-bold px-4 py-2.5 text-sm shadow-xs transition-colors cursor-pointer"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
           Tạo danh mục mới
         </button>
       </div>
 
       {error && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="py-16 text-center text-sm text-slate-500">
+        <div className="py-16 text-center text-sm text-zinc-500 dark:text-zinc-400">
           Đang tải danh mục...
         </div>
       ) : (
@@ -218,29 +222,29 @@ export function CategoriesPage() {
       )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] shadow-xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-slate-900">
+              <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
                 {editing ? "Cập nhật danh mục" : "Tạo danh mục mới"}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {formError && (
-              <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm text-rose-700">
+              <div className="mb-4 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-3.5 py-2.5 text-sm text-rose-700 dark:text-rose-300">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Tên danh mục
                 </label>
                 <input
@@ -250,12 +254,12 @@ export function CategoriesPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ví dụ: Ăn uống, Lương tháng..."
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Loại danh mục
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -264,8 +268,8 @@ export function CategoriesPage() {
                     onClick={() => setType("expense")}
                     className={`py-2.5 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
                       type === "expense"
-                        ? "bg-rose-50 border-rose-300 text-rose-700"
-                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                        ? "bg-rose-500/10 border-rose-400/50 text-rose-700 dark:text-rose-300"
+                        : "border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                     }`}
                   >
                     Chi tiêu
@@ -275,15 +279,15 @@ export function CategoriesPage() {
                     onClick={() => setType("income")}
                     className={`py-2.5 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
                       type === "income"
-                        ? "bg-emerald-50 border-emerald-300 text-emerald-700"
-                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                        ? "bg-emerald-500/10 border-emerald-400/50 text-emerald-700 dark:text-emerald-300"
+                        : "border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                     }`}
                   >
                     Thu nhập
                   </button>
                 </div>
                 {editing && (
-                  <p className="text-xs text-slate-400 mt-1.5">
+                  <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1.5">
                     Lưu ý: Chỉ đổi được loại khi danh mục chưa có giao dịch sử dụng.
                   </p>
                 )}
@@ -293,14 +297,14 @@ export function CategoriesPage() {
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="rounded-xl border border-zinc-200 dark:border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold px-4 py-2 text-sm cursor-pointer"
+                  className="rounded-xl bg-[#F5B800] hover:bg-[#EAB308] disabled:opacity-60 text-[#111318] font-bold px-4 py-2 text-sm cursor-pointer"
                 >
                   {saving ? "Đang lưu..." : editing ? "Cập nhật" : "Tạo mới"}
                 </button>
