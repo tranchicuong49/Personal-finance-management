@@ -22,6 +22,10 @@ from app.schemas.recurring import (
 )
 from app.schemas.transaction import TransactionResponse
 from app.services.category_service import get_category_by_id
+from app.services.wallet_service import (
+    assert_wallets_non_negative_after_flush,
+    capture_wallet_balances,
+)
 
 MAX_CATCHUP_OCCURRENCES_PER_RULE = 366
 
@@ -380,6 +384,12 @@ def process_due_recurring_rules(
             transactions=[],
         )
 
+    before_balances = capture_wallet_balances(
+        db,
+        current_user.id,
+        [r.wallet_id for r in due_rules if r.wallet_id is not None],
+    )
+
     generated_transactions: list[Transaction] = []
     processed_rules_count = 0
     deactivated_rules_count = 0
@@ -436,6 +446,7 @@ def process_due_recurring_rules(
             processed_rules_count += 1
         db.add(rule)
 
+    assert_wallets_non_negative_after_flush(db, current_user.id, before_balances)
     db.commit()
     for tx in generated_transactions:
         db.refresh(tx)

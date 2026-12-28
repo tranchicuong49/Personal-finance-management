@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import {
   extractErrorMessage,
@@ -289,7 +290,12 @@ export function TransactionsPage() {
     setTxType(tx.type);
     setCategoryId(String(tx.category_id));
     setWalletId(tx.wallet_id ? String(tx.wallet_id) : "");
-    setAmount(tx.amount);
+    const amtNum = Number(tx.amount);
+    setAmount(
+      !Number.isNaN(amtNum) && Number.isInteger(amtNum)
+        ? String(amtNum)
+        : tx.amount
+    );
     setDescription(tx.description || "");
     setTxDate(tx.transaction_date);
     setFormError(null);
@@ -302,6 +308,33 @@ export function TransactionsPage() {
     if (!categoryId) {
       setFormError("Vui lòng tạo và chọn một danh mục phù hợp trước.");
       return;
+    }
+    if (txType === "expense" && walletId) {
+      const targetWallet = walletMap.get(Number(walletId));
+      if (targetWallet) {
+        let available = Number(targetWallet.current_balance);
+        if (
+          editing &&
+          editing.wallet_id === targetWallet.id &&
+          editing.type === "expense"
+        ) {
+          available += Number(editing.amount);
+        } else if (
+          editing &&
+          editing.wallet_id === targetWallet.id &&
+          editing.type === "income"
+        ) {
+          available -= Number(editing.amount);
+        }
+        if (Number(amount) > Math.max(0, available)) {
+          setFormError(
+            `Số dư ví "${targetWallet.name}" không đủ (khả dụng ${formatCurrency(
+              Math.max(0, available)
+            )}), không thể chi vượt số dư ví.`
+          );
+          return;
+        }
+      }
     }
     setFormError(null);
     setSaving(true);
@@ -527,12 +560,10 @@ export function TransactionsPage() {
             <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
               Số tiền từ (VNĐ)
             </label>
-            <input
-              type="number"
-              min="0"
-              step="1000"
+            <MoneyInput
+              allowZero
               value={minAmountInput}
-              onChange={(e) => setMinAmountInput(e.target.value)}
+              onValueChange={setMinAmountInput}
               placeholder="0"
               className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
             />
@@ -542,12 +573,10 @@ export function TransactionsPage() {
             <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
               Đến số tiền (VNĐ)
             </label>
-            <input
-              type="number"
-              min="0"
-              step="1000"
+            <MoneyInput
+              allowZero
               value={maxAmountInput}
-              onChange={(e) => setMaxAmountInput(e.target.value)}
+              onValueChange={setMaxAmountInput}
               placeholder="Không giới hạn"
               className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
             />
@@ -923,14 +952,11 @@ export function TransactionsPage() {
                   <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Số tiền (VNĐ)
                   </label>
-                  <input
-                    type="number"
+                  <MoneyInput
                     required
-                    min="0.01"
-                    step="0.01"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="50000"
+                    onValueChange={setAmount}
+                    placeholder="200 000"
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
                 </div>

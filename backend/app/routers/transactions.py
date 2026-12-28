@@ -29,6 +29,7 @@ from app.services.transaction_service import (
     get_transactions,
     update_transaction,
 )
+from app.services.wallet_service import InsufficientWalletBalanceError
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -194,7 +195,10 @@ def create_user_transaction(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except TransactionCategoryTypeMismatchError as exc:
+    except (
+        TransactionCategoryTypeMismatchError,
+        InsufficientWalletBalanceError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -226,7 +230,10 @@ def update_user_transaction(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except TransactionCategoryTypeMismatchError as exc:
+    except (
+        TransactionCategoryTypeMismatchError,
+        InsufficientWalletBalanceError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -247,6 +254,11 @@ def delete_user_transaction(
     """Xóa vĩnh viễn giao dịch thuộc về người dùng đang đăng nhập."""
     try:
         delete_transaction(db, current_user, transaction_id)
+    except InsufficientWalletBalanceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except TransactionNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

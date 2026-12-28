@@ -141,7 +141,7 @@ def test_create_debt_validation_isolation_and_wallet_guard_uc39(
     w_a = client.post(
         "/wallets",
         headers=headers_a,
-        json={"name": "Ví A", "type": "cash"},
+        json={"name": "Ví A", "type": "cash", "initial_balance": "1000000.00"},
     ).json()
     w_b = client.post(
         "/wallets",

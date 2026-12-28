@@ -29,6 +29,7 @@ from app.services.debt_service import (
     record_debt_payment,
     update_debt,
 )
+from app.services.wallet_service import InsufficientWalletBalanceError
 
 router = APIRouter(prefix="/debts", tags=["Debts"])
 
@@ -74,7 +75,7 @@ def create_user_debt(
     """Tạo bản ghi khoản nợ mới thuộc về người dùng đang đăng nhập và đồng bộ số dư ví (nếu chọn ví)."""
     try:
         return create_debt(db, current_user, data)
-    except DebtInvalidDateRangeError as exc:
+    except (DebtInvalidDateRangeError, InsufficientWalletBalanceError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -122,7 +123,11 @@ def update_user_debt(
     """Chỉnh sửa thông tin khoản nợ, kiểm tra gốc không thấp hơn số tiền đã trả và tự động đồng bộ trạng thái tất toán."""
     try:
         return update_debt(db, current_user, debt_id, data)
-    except (DebtInvalidDateRangeError, DebtPrincipalBelowPaidError) as exc:
+    except (
+        DebtInvalidDateRangeError,
+        DebtPrincipalBelowPaidError,
+        InsufficientWalletBalanceError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -147,6 +152,11 @@ def delete_user_debt(
     """Xóa vĩnh viễn khoản nợ và tự động xóa lan truyền (ON DELETE CASCADE) toàn bộ các đợt thanh toán con, khôi phục số dư ví liên kết."""
     try:
         delete_debt(db, current_user, debt_id)
+    except InsufficientWalletBalanceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except DebtNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -170,7 +180,10 @@ def create_user_debt_payment(
     """Ghi nhận một đợt thanh toán vào sổ nợ, đồng bộ số dư ví liên kết và tự động chuyển trạng thái settled khi trả đủ 100%."""
     try:
         return record_debt_payment(db, current_user, debt_id, data)
-    except DebtPaymentExceedsRemainingError as exc:
+    except (
+        DebtPaymentExceedsRemainingError,
+        InsufficientWalletBalanceError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),

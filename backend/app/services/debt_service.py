@@ -22,6 +22,10 @@ from app.schemas.debt import (
     DebtType,
     DebtUpdate,
 )
+from app.services.wallet_service import (
+    assert_wallets_non_negative_after_flush,
+    capture_wallet_balances,
+)
 
 TWO_PLACES = Decimal("0.01")
 ZERO_DECIMAL = Decimal("0.00")
@@ -147,6 +151,11 @@ def create_debt(
         raise DebtInvalidDateRangeError("due_date không được nhỏ hơn start_date")
 
     _verify_user_wallet(db, current_user, data.wallet_id)
+    before_balances = (
+        capture_wallet_balances(db, current_user.id, [data.wallet_id])
+        if data.type == "lend" and data.wallet_id is not None
+        else {}
+    )
 
     debt = Debt(
         user_id=current_user.id,
@@ -161,6 +170,10 @@ def create_debt(
     )
     db.add(debt)
     try:
+        if before_balances:
+            assert_wallets_non_negative_after_flush(
+                db, current_user.id, before_balances
+            )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -406,6 +419,12 @@ def update_debt(
     if "wallet_id" in updates and updates["wallet_id"] != debt.wallet_id:
         _verify_user_wallet(db, current_user, updates["wallet_id"])
 
+    old_wallet_id = debt.wallet_id
+    new_wallet_id = updates.get("wallet_id", old_wallet_id)
+    before_balances = capture_wallet_balances(
+        db, current_user.id, [old_wallet_id, new_wallet_id]
+    )
+
     for field_name, field_value in updates.items():
         setattr(debt, field_name, field_value)
 
@@ -413,6 +432,9 @@ def update_debt(
     debt.status = "settled" if new_principal == paid_val else "ongoing"
 
     try:
+        assert_wallets_non_negative_after_flush(
+            db, current_user.id, before_balances
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -457,6 +479,11 @@ def record_debt_payment(
         )
 
     _verify_user_wallet(db, current_user, data.wallet_id)
+    before_balances = (
+        capture_wallet_balances(db, current_user.id, [data.wallet_id])
+        if debt.type == "borrow" and data.wallet_id is not None
+        else {}
+    )
 
     payment = DebtPayment(
         debt_id=debt.id,
@@ -473,6 +500,10 @@ def record_debt_payment(
         debt.status = "settled"
 
     try:
+        if before_balances:
+            assert_wallets_non_negative_after_flush(
+                db, current_user.id, before_balances
+            )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -501,5 +532,19 @@ def delete_debt(
     if debt is None:
         raise DebtNotFoundError("Không tìm thấy khoản nợ")
 
+    payment_wallet_ids = list(
+        db.scalars(
+            select(DebtPayment.wallet_id).where(
+                DebtPayment.debt_id == debt.id,
+                DebtPayment.user_id == current_user.id,
+                DebtPayment.wallet_id.is_not(None),
+            )
+        ).all()
+    )
+    before_balances = capture_wallet_balances(
+        db, current_user.id, [debt.wallet_id, *payment_wallet_ids]
+    )
+
     db.delete(debt)
+    assert_wallets_non_negative_after_flush(db, current_user.id, before_balances)
     db.commit()

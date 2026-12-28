@@ -30,6 +30,7 @@ from app.services.recurring_service import (
     toggle_recurring_rule,
     update_recurring_rule,
 )
+from app.services.wallet_service import InsufficientWalletBalanceError
 
 router = APIRouter(prefix="/recurring", tags=["Recurring Transactions"])
 
@@ -100,7 +101,13 @@ def process_user_due_recurring_rules(
     db: Session = Depends(get_db),
 ) -> RecurringProcessResponse:
     """Quét và sinh giao dịch thực tế cho các lịch định kỳ đang hoạt động có next_run_date <= hôm nay (idempotent)."""
-    return process_due_recurring_rules(db, current_user)
+    try:
+        return process_due_recurring_rules(db, current_user)
+    except InsufficientWalletBalanceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post(

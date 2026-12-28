@@ -16,6 +16,10 @@ from app.models.user import User
 from app.models.wallet import Wallet
 from app.schemas.transaction import TransactionCreate, TransactionUpdate
 from app.services.category_service import get_category_by_id
+from app.services.wallet_service import (
+    assert_wallets_non_negative_after_flush,
+    capture_wallet_balances,
+)
 
 CSV_DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 CSV_EXPORT_HEADERS = [
@@ -85,6 +89,11 @@ def create_transaction(
         )
 
     _verify_user_wallet(db, current_user, data.wallet_id)
+    before_balances = (
+        capture_wallet_balances(db, current_user.id, [data.wallet_id])
+        if data.type == "expense" and data.wallet_id is not None
+        else {}
+    )
 
     transaction = Transaction(
         user_id=current_user.id,
@@ -97,6 +106,10 @@ def create_transaction(
     )
     db.add(transaction)
     try:
+        if before_balances:
+            assert_wallets_non_negative_after_flush(
+                db, current_user.id, before_balances
+            )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -330,11 +343,20 @@ def update_transaction(
     if "wallet_id" in updates:
         _verify_user_wallet(db, current_user, updates["wallet_id"])
 
+    old_wallet_id = transaction.wallet_id
+    new_wallet_id = updates.get("wallet_id", old_wallet_id)
+    before_balances = capture_wallet_balances(
+        db, current_user.id, [old_wallet_id, new_wallet_id]
+    )
+
     for field_name, value in updates.items():
         setattr(transaction, field_name, value)
 
     db.add(transaction)
     try:
+        assert_wallets_non_negative_after_flush(
+            db, current_user.id, before_balances
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -361,5 +383,14 @@ def delete_transaction(
     if transaction is None:
         raise TransactionNotFoundError("Không tìm thấy giao dịch")
 
+    before_balances = (
+        capture_wallet_balances(db, current_user.id, [transaction.wallet_id])
+        if transaction.type == "income" and transaction.wallet_id is not None
+        else {}
+    )
     db.delete(transaction)
+    if before_balances:
+        assert_wallets_non_negative_after_flush(
+            db, current_user.id, before_balances
+        )
     db.commit()

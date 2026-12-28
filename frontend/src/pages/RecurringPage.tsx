@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import {
   extractErrorMessage,
@@ -282,7 +283,12 @@ export function RecurringPage() {
     setTxType(rule.type);
     setCategoryId(String(rule.category_id));
     setWalletId(rule.wallet_id ? String(rule.wallet_id) : "");
-    setAmount(rule.amount);
+    const amtNum = Number(rule.amount);
+    setAmount(
+      !Number.isNaN(amtNum) && Number.isInteger(amtNum)
+        ? String(amtNum)
+        : rule.amount
+    );
     setFrequency(rule.frequency);
     setScheduleDate(rule.next_run_date);
     setEndDate(rule.end_date || "");
@@ -860,14 +866,11 @@ export function RecurringPage() {
                   <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Số tiền mỗi kỳ (VNĐ)
                   </label>
-                  <input
-                    type="number"
+                  <MoneyInput
                     required
-                    min="0.01"
-                    step="0.01"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="3500000"
+                    onValueChange={setAmount}
+                    placeholder="3 500 000"
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
                 </div>

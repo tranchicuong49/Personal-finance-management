@@ -79,11 +79,14 @@ from app.services.transaction_service import (
 )
 from app.services.user_service import update_full_name
 from app.services.wallet_service import (
+    InsufficientWalletBalanceError,
     SameWalletTransferError,
     WalletAlreadyExistsError,
     WalletInUseError,
     WalletNotFoundError,
     WalletTransferNotFoundError,
+    assert_wallets_non_negative_after_flush,
+    capture_wallet_balances,
     create_wallet,
     create_wallet_transfer,
     delete_wallet,
@@ -135,6 +138,9 @@ __all__ = [
     "WalletNotFoundError",
     "SameWalletTransferError",
     "WalletTransferNotFoundError",
+    "InsufficientWalletBalanceError",
+    "capture_wallet_balances",
+    "assert_wallets_non_negative_after_flush",
     "wallet_is_in_use",
     "create_wallet",
     "get_wallets",

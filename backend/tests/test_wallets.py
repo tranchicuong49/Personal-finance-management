@@ -138,7 +138,7 @@ def test_get_wallets_dynamic_balance_and_archived_uc25(
     w_credit = client.post(
         "/wallets",
         headers=headers_a,
-        json={"name": "Thẻ Visa", "type": "credit", "initial_balance": "0.00"},
+        json={"name": "Thẻ Visa", "type": "credit", "initial_balance": "3000000.00"},
     ).json()
     w_old = client.post(
         "/wallets",
@@ -180,7 +180,7 @@ def test_get_wallets_dynamic_balance_and_archived_uc25(
 
     # Phát sinh giao dịch cho User A:
     # - Techcombank: +15,000,000 (thu) - 3,500,000.50 (chi) => current = 21,499,999.50
-    # - Thẻ Visa: -1,200,000.00 (chi) => current = -1,200,000.00 (số dư âm hợp lệ)
+    # - Thẻ Visa: 3,000,000.00 - 1,200,000.00 (chi) => current = 1,800,000.00
     # - 1 giao dịch không chọn ví (wallet_id = None) => không cộng/trừ vào ví nào
     tx_payloads = [
         (cat_salary["id"], w_bank["id"], "15000000.00", "income"),
@@ -220,14 +220,14 @@ def test_get_wallets_dynamic_balance_and_archived_uc25(
     db_session.commit()
 
     # 1. GET /wallets (mặc định include_archived=True): trả đủ 3 ví, nhưng total_balance chỉ cộng 2 ví active
-    # total_balance = 21,499,999.50 + (-1,200,000.00) = 20,299,999.50 (không cộng 2,000,000 của ví archived)
+    # total_balance = 21,499,999.50 + 1,800,000.00 = 23,299,999.50 (không cộng 2,000,000 của ví archived)
     list_all = client.get("/wallets", headers=headers_a)
     assert list_all.status_code == 200
     body_all = list_all.json()
-    assert Decimal(body_all["total_balance"]) == Decimal("20299999.50")
+    assert Decimal(body_all["total_balance"]) == Decimal("23299999.50")
     assert len(body_all["items"]) == 3
     assert Decimal(body_all["items"][0]["current_balance"]) == Decimal("21499999.50")
-    assert Decimal(body_all["items"][1]["current_balance"]) == Decimal("-1200000.00")
+    assert Decimal(body_all["items"][1]["current_balance"]) == Decimal("1800000.00")
     assert Decimal(body_all["items"][2]["current_balance"]) == Decimal("2000000.00")
     assert body_all["items"][2]["is_archived"] is True
 
@@ -239,7 +239,7 @@ def test_get_wallets_dynamic_balance_and_archived_uc25(
     )
     assert list_active.status_code == 200
     body_active = list_active.json()
-    assert Decimal(body_active["total_balance"]) == Decimal("20299999.50")
+    assert Decimal(body_active["total_balance"]) == Decimal("23299999.50")
     assert [w["id"] for w in body_active["items"]] == [w_bank["id"], w_credit["id"]]
 
     # 3. GET /wallets/{wallet_id}: chính chủ xem được số dư thực tế; xem ví người khác hoặc không tồn tại -> 404
@@ -253,7 +253,7 @@ def test_get_wallets_dynamic_balance_and_archived_uc25(
     # 4. Khi xóa hoặc sửa giao dịch gắn ví -> current_balance tự động cập nhật ngay lập tức
     assert client.delete(f"/transactions/{created_tx_ids[2]}", headers=headers_a).status_code == 204
     detail_credit = client.get(f"/wallets/{w_credit['id']}", headers=headers_a)
-    assert Decimal(detail_credit.json()["current_balance"]) == Decimal("0.00")
+    assert Decimal(detail_credit.json()["current_balance"]) == Decimal("3000000.00")
 
 
 def test_update_wallet_uc26(client, make_user_and_headers):
@@ -649,3 +649,91 @@ def test_transfer_between_wallets_and_statistics_isolation_uc28(
         client.get(f"/wallets/{w_momo['id']}", headers=headers_a).json()["current_balance"]
     ) == Decimal("200000.00")
     assert client.delete(f"/wallets/{w_momo['id']}", headers=headers_a).status_code == 204
+
+
+def test_wallet_non_negative_balance_guard_br25(client, make_user_and_headers):
+    """BR-25: Chặn tuyệt đối mọi thao tác làm số dư thực tế của ví bị âm (< 0) trên toàn bộ các module."""
+    _, headers = make_user_and_headers("guard_w", "guardw@example.com")
+
+    w1 = client.post(
+        "/wallets",
+        headers=headers,
+        json={"name": "Tiền trong ví", "type": "cash", "initial_balance": "1000000.00"},
+    ).json()
+    w2 = client.post(
+        "/wallets",
+        headers=headers,
+        json={"name": "MB Bank", "type": "bank", "initial_balance": "500000.00"},
+    ).json()
+    cat_exp = client.post(
+        "/categories",
+        headers=headers,
+        json={"name": "Mua sắm", "type": "expense"},
+    ).json()
+
+    # 1. Chi tiêu vượt số dư ví (2,000,000 > 1,000,000) -> 400 Bad Request, số dư ví vẫn bảo toàn 1,000,000
+    over_tx = client.post(
+        "/transactions",
+        headers=headers,
+        json={
+            "category_id": cat_exp["id"],
+            "wallet_id": w1["id"],
+            "amount": "2000000.00",
+            "type": "expense",
+            "transaction_date": "2026-12-28",
+        },
+    )
+    assert over_tx.status_code == 400
+    assert "1 000 000 ₫" in over_tx.json()["detail"]
+
+    # 2. Chuyển tiền nội bộ vượt số dư ví nguồn (1,500,000 > 1,000,000) -> 400 Bad Request
+    over_trf = client.post(
+        "/wallets/transfers",
+        headers=headers,
+        json={
+            "from_wallet_id": w1["id"],
+            "to_wallet_id": w2["id"],
+            "amount": "1500000.00",
+            "transfer_date": "2026-12-28",
+        },
+    )
+    assert over_trf.status_code == 400
+
+    # 3. Cho vay xuất từ ví vượt số dư ví -> 400 Bad Request
+    over_lend = client.post(
+        "/debts",
+        headers=headers,
+        json={
+            "person_name": "Bạn mượn quá ví",
+            "type": "lend",
+            "principal_amount": "1200000.00",
+            "wallet_id": w1["id"],
+            "start_date": "2026-12-28",
+        },
+    )
+    assert over_lend.status_code == 400
+
+    # 4. Chi tiêu hợp lệ 600,000 (còn 400,000), sau đó cố sửa giảm initial_balance xuống 300,000 (khiến ví âm -300k) -> 400
+    ok_tx = client.post(
+        "/transactions",
+        headers=headers,
+        json={
+            "category_id": cat_exp["id"],
+            "wallet_id": w1["id"],
+            "amount": "600000.00",
+            "type": "expense",
+            "transaction_date": "2026-12-28",
+        },
+    )
+    assert ok_tx.status_code == 201
+
+    bad_init = client.patch(
+        f"/wallets/{w1['id']}",
+        headers=headers,
+        json={"initial_balance": "300000.00"},
+    )
+    assert bad_init.status_code == 400
+
+    assert Decimal(
+        client.get(f"/wallets/{w1['id']}", headers=headers).json()["current_balance"]
+    ) == Decimal("400000.00")

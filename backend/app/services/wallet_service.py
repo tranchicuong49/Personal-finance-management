@@ -53,6 +53,23 @@ class WalletTransferNotFoundError(Exception):
     """Ngoại lệ phát sinh khi giao dịch chuyển ví không tồn tại hoặc không thuộc user."""
 
 
+class InsufficientWalletBalanceError(Exception):
+    """Ngoại lệ phát sinh khi giao dịch hoặc chỉnh sửa làm số dư thực tế của ví bị âm (BR-25)."""
+
+
+def _format_space_money(value: Decimal) -> str:
+    """Định dạng số tiền ngăn cách nhóm 3 chữ số bằng dấu cách (ví dụ: 1 000 000 ₫)."""
+    quantized = _quantize_decimal(value)
+    sign = "-" if quantized < ZERO_DECIMAL else ""
+    abs_val = abs(quantized)
+    if abs_val == abs_val.to_integral_value():
+        int_str = f"{int(abs_val):,}".replace(",", " ")
+        return f"{sign}{int_str} ₫"
+    int_part, frac_part = f"{abs_val:.2f}".split(".")
+    int_str = f"{int(int_part):,}".replace(",", " ")
+    return f"{sign}{int_str}.{frac_part} ₫"
+
+
 def wallet_is_in_use(db: Session, wallet_id: int) -> bool:
     """Kiểm tra ví có đang được giao dịch hoặc lệnh chuyển tiền tham chiếu hay không."""
     tx_count_stmt = (
@@ -228,6 +245,71 @@ def _compute_wallet_net_changes(
     return net_map
 
 
+def capture_wallet_balances(
+    db: Session,
+    user_id: int,
+    wallet_ids: list[int | None],
+) -> dict[int, Decimal]:
+    """Khóa dòng các ví liên quan và chụp lại số dư hiện tại trước khi ghi biến động dòng tiền."""
+    clean_ids = sorted({w_id for w_id in wallet_ids if w_id is not None})
+    if not clean_ids:
+        return {}
+
+    wallets = list(
+        db.scalars(
+            select(Wallet)
+            .where(Wallet.user_id == user_id, Wallet.id.in_(clean_ids))
+            .order_by(Wallet.id.asc())
+            .with_for_update()
+        ).all()
+    )
+    if not wallets:
+        return {}
+
+    found_ids = [w.id for w in wallets]
+    net_map = _compute_wallet_net_changes(db, user_id, found_ids)
+    return {
+        w.id: _quantize_decimal(
+            _quantize_decimal(w.initial_balance) + net_map.get(w.id, ZERO_DECIMAL)
+        )
+        for w in wallets
+    }
+
+
+def assert_wallets_non_negative_after_flush(
+    db: Session,
+    user_id: int,
+    before_balances: dict[int, Decimal],
+) -> None:
+    """Đảm bảo sau khi flush biến động, không có ví nào bị tụt xuống số dư âm (BR-25)."""
+    if not before_balances:
+        return
+
+    db.flush()
+    target_ids = sorted(before_balances.keys())
+    wallets = list(
+        db.scalars(
+            select(Wallet)
+            .where(Wallet.user_id == user_id, Wallet.id.in_(target_ids))
+            .order_by(Wallet.id.asc())
+        ).all()
+    )
+    net_map = _compute_wallet_net_changes(db, user_id, target_ids)
+
+    for wallet in wallets:
+        old_bal = before_balances.get(wallet.id, ZERO_DECIMAL)
+        new_bal = _quantize_decimal(
+            _quantize_decimal(wallet.initial_balance)
+            + net_map.get(wallet.id, ZERO_DECIMAL)
+        )
+        if new_bal < ZERO_DECIMAL and new_bal <= old_bal:
+            db.rollback()
+            available = max(ZERO_DECIMAL, old_bal)
+            raise InsufficientWalletBalanceError(
+                f'Số dư ví "{wallet.name}" không đủ (hiện còn {_format_space_money(available)}), không thể để số dư ví bị âm'
+            )
+
+
 def create_wallet(
     db: Session,
     current_user: User,
@@ -352,11 +434,21 @@ def update_wallet(
         if db.scalar(dup_stmt) is not None:
             raise WalletAlreadyExistsError("Ví cùng tên đã tồn tại")
 
+    before_balances = (
+        capture_wallet_balances(db, current_user.id, [wallet.id])
+        if "initial_balance" in updates
+        else {}
+    )
+
     for field_name, value in updates.items():
         setattr(wallet, field_name, value)
 
     db.add(wallet)
     try:
+        if before_balances:
+            assert_wallets_non_negative_after_flush(
+                db, current_user.id, before_balances
+            )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -422,6 +514,10 @@ def create_wallet_transfer(
     if data.from_wallet_id not in owned_ids or data.to_wallet_id not in owned_ids:
         raise WalletNotFoundError("Không tìm thấy ví nguồn hoặc ví đích")
 
+    before_balances = capture_wallet_balances(
+        db, current_user.id, [data.from_wallet_id]
+    )
+
     transfer = WalletTransfer(
         user_id=current_user.id,
         from_wallet_id=data.from_wallet_id,
@@ -432,6 +528,9 @@ def create_wallet_transfer(
     )
     db.add(transfer)
     try:
+        assert_wallets_non_negative_after_flush(
+            db, current_user.id, before_balances
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -503,5 +602,9 @@ def delete_wallet_transfer(
     if transfer is None:
         raise WalletTransferNotFoundError("Không tìm thấy giao dịch chuyển ví")
 
+    before_balances = capture_wallet_balances(
+        db, current_user.id, [transfer.to_wallet_id]
+    )
     db.delete(transfer)
+    assert_wallets_non_negative_after_flush(db, current_user.id, before_balances)
     db.commit()

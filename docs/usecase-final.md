@@ -392,7 +392,7 @@ sequenceDiagram
 | ID | Rule | Description |
 | :--- | :--- | :--- |
 | **BR-24** | Wallet Uniqueness | Trong cùng một tài khoản, tên ví (`name`) là duy nhất và `initial_balance >= 0`. |
-| **BR-25** | Wallet Balance Formula | Số dư hiện tại của ví được tính động chính xác từ `initial_balance` cộng các dòng tiền vào ví (giao dịch `income`, nhận chuyển khoản, đi vay nhận về ví, thu hồi nợ về ví) trừ các dòng tiền ra khỏi ví (giao dịch `expense`, chuyển khoản đi, cho vay xuất từ ví, trả nợ từ ví). |
+| **BR-25** | Wallet Balance & Non-Negative Guard | Số dư hiện tại của ví được tính động chính xác từ `initial_balance` cộng các dòng tiền vào ví (giao dịch `income`, nhận chuyển khoản, đi vay nhận về ví, thu hồi nợ về ví) trừ các dòng tiền ra khỏi ví (giao dịch `expense`, chuyển khoản đi, cho vay xuất từ ví, trả nợ từ ví). Số dư thực tế của mọi ví luôn được bảo vệ **không bao giờ âm (`current_balance >= 0`)** — mọi thao tác chi tiêu, chuyển tiền, cho vay, trả nợ hoặc chỉnh sửa làm số dư ví xuống dưới `0` đều bị từ chối (`400 Bad Request`). |
 | **BR-26** | Wallet Deletion | Không cho phép xóa ví đã phát sinh giao dịch, chuyển khoản, lịch định kỳ hoặc khoản nợ/thanh toán nợ (`ON DELETE RESTRICT`); người dùng có thể dùng cờ `is_archived` để ẩn ví cũ. |
 | **BR-27** | Atomic Internal Transfer | Chuyển tiền giữa hai ví (`UC-28`) yêu cầu `from_wallet_id != to_wallet_id`, `amount > 0`, cả hai ví cùng thuộc User và được ghi nhận nguyên tử, không tính vào thu nhập hay chi tiêu. |
 

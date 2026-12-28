@@ -7,6 +7,7 @@ import {
   ArrowUpDown,
   Banknote,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -20,6 +21,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import {
   extractErrorMessage,
@@ -83,6 +85,9 @@ export function WalletsPage() {
   const [totalBalance, setTotalBalance] = useState("0.00");
   const [showArchived, setShowArchived] = useState(false);
   const [loadingWallets, setLoadingWallets] = useState(true);
+
+  // Toggle List thu gọn 1 dòng cho Danh sách ví
+  const [walletsExpanded, setWalletsExpanded] = useState(false);
 
   const [transfers, setTransfers] = useState<WalletTransfer[]>([]);
   const [transferTotal, setTransferTotal] = useState(0);
@@ -191,7 +196,13 @@ export function WalletsPage() {
     setEditingWallet(wallet);
     setWName(wallet.name);
     setWType(wallet.type);
-    setWInitialBalance(wallet.initial_balance);
+    // Loại bỏ phần ".00" thừa khi nạp lên ô nhập tiền
+    const initNum = Number(wallet.initial_balance);
+    const cleanInit =
+      !Number.isNaN(initNum) && Number.isInteger(initNum)
+        ? String(initNum)
+        : wallet.initial_balance;
+    setWInitialBalance(cleanInit);
     setWColor(wallet.color || WALLET_TYPE_META[wallet.type].defaultColor);
     setWalletFormError(null);
     setWalletModalOpen(true);
@@ -208,6 +219,27 @@ export function WalletsPage() {
     e.preventDefault();
     setWalletFormError(null);
     setSuccessMsg(null);
+
+    const nextInitialNum = Number(wInitialBalance || "0");
+    if (editingWallet) {
+      const netDelta =
+        Number(editingWallet.current_balance) -
+        Number(editingWallet.initial_balance);
+      const projectedBalance = nextInitialNum + netDelta;
+      if (
+        projectedBalance < 0 &&
+        projectedBalance <= Number(editingWallet.current_balance)
+      ) {
+        const minRequired = Math.max(0, -netDelta);
+        setWalletFormError(
+          `Số dư đầu kỳ tối thiểu phải từ ${formatCurrency(
+            minRequired
+          )} trở lên để số dư hiện tại của ví không bị âm.`
+        );
+        return;
+      }
+    }
+
     setSavingWallet(true);
     try {
       const payload = {
@@ -246,7 +278,9 @@ export function WalletsPage() {
       );
       await fetchWallets();
     } catch (err) {
-      setError(extractErrorMessage(err, "Không thể thay đổi trạng thái lưu trữ ví."));
+      setError(
+        extractErrorMessage(err, "Không thể thay đổi trạng thái lưu trữ ví.")
+      );
     }
   };
 
@@ -300,6 +334,10 @@ export function WalletsPage() {
     setToWalletId(fromWalletId);
   };
 
+  const selectedSourceWallet = fromWalletId
+    ? walletMap.get(Number(fromWalletId))
+    : undefined;
+
   const handleCreateTransfer = async (e: FormEvent) => {
     e.preventDefault();
     if (!fromWalletId || !toWalletId) {
@@ -310,6 +348,18 @@ export function WalletsPage() {
       setTransferFormError("Ví nguồn và ví đích phải khác nhau.");
       return;
     }
+    if (selectedSourceWallet) {
+      const avail = Math.max(0, Number(selectedSourceWallet.current_balance));
+      if (Number(transferAmount) > avail) {
+        setTransferFormError(
+          `Số dư ví "${selectedSourceWallet.name}" không đủ (hiện có ${formatCurrency(
+            avail
+          )}).`
+        );
+        return;
+      }
+    }
+
     setTransferFormError(null);
     setSuccessMsg(null);
     setSavingTransfer(true);
@@ -416,8 +466,8 @@ export function WalletsPage() {
         </div>
       )}
 
-      {/* 3 Thẻ chỉ số tổng quan Ví */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* 2 Thẻ chỉ số tổng quan gọn gàng (đã bỏ thẻ Lượt chuyển tiền nội bộ) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-amber-400/50 dark:border-amber-400/30 ring-1 ring-amber-400/15 p-5 shadow-xs">
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-medium text-zinc-600 dark:text-zinc-300">
@@ -437,7 +487,7 @@ export function WalletsPage() {
             {loadingWallets ? "..." : formatCurrency(totalBalance)}
           </p>
           <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">
-            Tự động đồng bộ từ thu/chi, chuyển ví & sổ nợ
+            Tự động đồng bộ từ thu/chi, chuyển ví & sổ nợ (không cho phép âm ví)
           </p>
         </div>
 
@@ -459,234 +509,250 @@ export function WalletsPage() {
               : "Chưa có ví nào trong mục lưu trữ"}
           </p>
         </div>
-
-        <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-              Lượt chuyển tiền nội bộ
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center">
-              <ArrowLeftRight className="h-5 w-5" />
-            </div>
-          </div>
-          <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-            {loadingTransfers ? "..." : `${transferTotal} giao dịch`}
-          </p>
-          <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">
-            Không tính vào báo cáo Thu nhập hay Chi tiêu
-          </p>
-        </div>
       </div>
 
-      {/* Khu vực Danh sách Thẻ Ví (UC-25, UC-26, UC-27) */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-            Danh sách các ví ({displayedWallets.length})
-          </h2>
-          {archivedWallets.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowArchived((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#181B22] border border-zinc-200 dark:border-[#262A34] text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:border-amber-400 transition-colors cursor-pointer"
-            >
-              {showArchived ? (
-                <>
-                  <EyeOff className="h-3.5 w-3.5 text-amber-500" />
-                  Ẩn ví lưu trữ ({archivedWallets.length})
-                </>
+      {/* Khu vực Danh sách các ví dạng Toggle List (1 dòng gọn — bấm mới xổ ra) */}
+      <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] shadow-xs overflow-hidden">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setWalletsExpanded((prev) => !prev)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setWalletsExpanded((prev) => !prev);
+            }
+          }}
+          className="px-5 py-4 flex items-center justify-between gap-3 hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors cursor-pointer select-none"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-7 w-7 rounded-lg bg-[#F5B800]/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+              {walletsExpanded ? (
+                <ChevronDown className="h-4 w-4" />
               ) : (
-                <>
-                  <Eye className="h-3.5 w-3.5 text-amber-500" />
-                  Hiện ví lưu trữ ({archivedWallets.length})
-                </>
+                <ChevronRight className="h-4 w-4" />
               )}
-            </button>
-          )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                Danh sách các ví
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                {activeWallets.length} đang hoạt động
+                {archivedWallets.length > 0
+                  ? ` · ${archivedWallets.length} lưu trữ`
+                  : ""}
+              </span>
+            </div>
+          </div>
+
+          <span className="text-xs font-medium text-amber-600 dark:text-amber-400 shrink-0">
+            {walletsExpanded ? "Thu gọn" : "Bấm để xem chi tiết"}
+          </span>
         </div>
 
-        {loadingWallets ? (
-          <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] py-16 text-center text-sm text-zinc-500 dark:text-zinc-400">
-            Đang tải danh sách ví...
-          </div>
-        ) : displayedWallets.length === 0 ? (
-          <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 py-14 px-4 text-center">
-            <div className="mx-auto h-12 w-12 rounded-2xl bg-[#F5B800]/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3">
-              <Wallet className="h-6 w-6" />
-            </div>
-            <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
-              Bạn chưa tạo ví tiền nào
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-md mx-auto">
-              Hãy tạo các nguồn tiền quen thuộc như Tiền mặt, Tài khoản Ngân hàng hoặc
-              Ví MoMo để theo dõi chính xác số dư ở từng nơi.
-            </p>
-            <button
-              type="button"
-              onClick={openCreateWalletModal}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#EAB308] text-[#111318] font-bold px-4 py-2 text-xs cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              Tạo ví đầu tiên
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {displayedWallets.map((wallet) => {
-              const meta = WALLET_TYPE_META[wallet.type] || WALLET_TYPE_META.other;
-              const IconComp = meta.icon;
-              const accentColor = wallet.color || meta.defaultColor;
-              const netDelta =
-                Number(wallet.current_balance) - Number(wallet.initial_balance);
-              const isNegative = Number(wallet.current_balance) < 0;
-
-              return (
-                <div
-                  key={wallet.id}
-                  className={`relative bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-5 shadow-xs flex flex-col justify-between overflow-hidden transition-opacity ${
-                    wallet.is_archived ? "opacity-65" : ""
-                  }`}
+        {walletsExpanded && (
+          <div className="px-5 pb-5 pt-2 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
+            {archivedWallets.length > 0 && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowArchived((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-50 dark:bg-[#12141A] border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:border-amber-400 transition-colors cursor-pointer"
                 >
-                  {/* Thanh màu nhận diện đỉnh thẻ ví */}
-                  <div
-                    className="absolute inset-x-0 top-0 h-1"
-                    style={{ backgroundColor: accentColor }}
-                  />
+                  {showArchived ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5 text-amber-500" />
+                      Ẩn ví lưu trữ ({archivedWallets.length})
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5 text-amber-500" />
+                      Hiện ví lưu trữ ({archivedWallets.length})
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
 
-                  <div>
-                    <div className="flex items-start justify-between gap-2 mb-4 pt-1">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0"
-                          style={{
-                            backgroundColor: `${accentColor}20`,
-                            color: accentColor,
-                          }}
-                        >
-                          <IconComp className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                            {wallet.name}
-                          </h3>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                              {meta.label}
-                            </span>
-                            {wallet.is_archived && (
-                              <span className="px-2 py-0.5 rounded-md bg-zinc-200 dark:bg-zinc-800 text-[10px] font-bold uppercase text-zinc-600 dark:text-zinc-400">
-                                Đã lưu trữ
-                              </span>
-                            )}
+            {loadingWallets ? (
+              <div className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                Đang tải danh sách ví...
+              </div>
+            ) : displayedWallets.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 py-10 px-4 text-center">
+                <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
+                  Bạn chưa tạo ví tiền nào
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  Hãy bấm &ldquo;Tạo ví mới&rdquo; ở góc trên để thêm Tiền mặt, Ngân
+                  hàng hoặc Ví điện tử.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {displayedWallets.map((wallet) => {
+                  const meta =
+                    WALLET_TYPE_META[wallet.type] || WALLET_TYPE_META.other;
+                  const IconComp = meta.icon;
+                  const accentColor = wallet.color || meta.defaultColor;
+                  const netDelta =
+                    Number(wallet.current_balance) -
+                    Number(wallet.initial_balance);
+                  const isNegative = Number(wallet.current_balance) < 0;
+
+                  return (
+                    <div
+                      key={wallet.id}
+                      className={`relative bg-zinc-50/70 dark:bg-[#12141A] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-4 flex flex-col justify-between overflow-hidden transition-opacity ${
+                        wallet.is_archived ? "opacity-65" : ""
+                      }`}
+                    >
+                      <div
+                        className="absolute inset-x-0 top-0 h-1"
+                        style={{ backgroundColor: accentColor }}
+                      />
+
+                      <div>
+                        <div className="flex items-start justify-between gap-2 mb-3 pt-1">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: `${accentColor}20`,
+                                color: accentColor,
+                              }}
+                            >
+                              <IconComp className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                                {wallet.name}
+                              </h3>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                                  {meta.label}
+                                </span>
+                                {wallet.is_archived && (
+                                  <span className="px-2 py-0.5 rounded-md bg-zinc-200 dark:bg-zinc-800 text-[10px] font-bold uppercase text-zinc-600 dark:text-zinc-400">
+                                    Đã lưu trữ
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
+                        </div>
+
+                        <div className="mb-3">
+                          <p className="text-xs text-zinc-400 dark:text-zinc-500 mb-0.5">
+                            Số dư hiện tại
+                          </p>
+                          <p
+                            className={`text-lg font-extrabold ${
+                              isNegative
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-zinc-900 dark:text-zinc-100"
+                            }`}
+                          >
+                            {formatCurrency(wallet.current_balance)}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 pt-2.5 border-t border-zinc-200/70 dark:border-zinc-800">
+                          <span>
+                            Đầu kỳ: {formatCurrency(wallet.initial_balance)}
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              netDelta > 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : netDelta < 0
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-zinc-400"
+                            }`}
+                          >
+                            {netDelta > 0 ? "+" : ""}
+                            {formatCurrency(netDelta)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-zinc-200/70 dark:border-zinc-800">
+                        {!wallet.is_archived && activeWallets.length >= 2 ? (
+                          <button
+                            type="button"
+                            onClick={() => openTransferModal(wallet.id)}
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 cursor-pointer"
+                          >
+                            <ArrowLeftRight className="h-3.5 w-3.5" />
+                            Chuyển tiền
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                            Tạo {formatDate(wallet.created_at)}
+                          </span>
+                        )}
+
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditWalletModal(wallet)}
+                            title="Chỉnh sửa ví"
+                            className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleArchive(wallet)}
+                            title={
+                              wallet.is_archived
+                                ? "Khôi phục ví hoạt động"
+                                : "Lưu trữ / Ẩn ví này"
+                            }
+                            className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                          >
+                            {wallet.is_archived ? (
+                              <ArchiveRestore className="h-4 w-4" />
+                            ) : (
+                              <Archive className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteWallet(wallet)}
+                            title="Xóa vĩnh viễn ví"
+                            className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
                       </div>
                     </div>
-
-                    <div className="mb-4">
-                      <p className="text-xs text-zinc-400 dark:text-zinc-500 mb-0.5">
-                        Số dư hiện tại
-                      </p>
-                      <p
-                        className={`text-xl font-extrabold ${
-                          isNegative
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-zinc-900 dark:text-zinc-100"
-                        }`}
-                      >
-                        {formatCurrency(wallet.current_balance)}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 pt-3 border-t border-zinc-100 dark:border-zinc-800/80">
-                      <span>Đầu kỳ: {formatCurrency(wallet.initial_balance)}</span>
-                      <span
-                        className={`font-semibold ${
-                          netDelta > 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : netDelta < 0
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-zinc-400"
-                        }`}
-                      >
-                        {netDelta > 0 ? "+" : ""}
-                        {formatCurrency(netDelta)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Thanh công cụ thao tác trên từng ví */}
-                  <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800/80">
-                    {!wallet.is_archived && activeWallets.length >= 2 ? (
-                      <button
-                        type="button"
-                        onClick={() => openTransferModal(wallet.id)}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 cursor-pointer"
-                      >
-                        <ArrowLeftRight className="h-3.5 w-3.5" />
-                        Chuyển tiền
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                        Tạo {formatDate(wallet.created_at)}
-                      </span>
-                    )}
-
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEditWalletModal(wallet)}
-                        title="Chỉnh sửa ví"
-                        className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10 cursor-pointer"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleArchive(wallet)}
-                        title={
-                          wallet.is_archived
-                            ? "Khôi phục ví hoạt động"
-                            : "Lưu trữ / Ẩn ví này"
-                        }
-                        className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-500/10 cursor-pointer"
-                      >
-                        {wallet.is_archived ? (
-                          <ArchiveRestore className="h-4 w-4" />
-                        ) : (
-                          <Archive className="h-4 w-4" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteWallet(wallet)}
-                        title="Xóa vĩnh viễn ví"
-                        className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Bảng Lịch sử chuyển tiền nội bộ giữa các ví (UC-28) */}
+      {/* Lịch sử chuyển tiền nội bộ hiển thị trực tiếp */}
       <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-zinc-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="px-5 py-4 border-b border-zinc-100 dark:border-zinc-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
               Lịch sử chuyển tiền nội bộ
             </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Rút tiền mặt, nạp ví điện tử hoặc luân chuyển vốn giữa các tài khoản
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Theo dõi các khoản điều chuyển giữa các ví của bạn
             </p>
           </div>
 
           <div className="flex items-center gap-2">
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
+              Lọc theo ví:
+            </span>
             <select
               value={filterTransferWalletId}
               onChange={(e) => {
@@ -706,11 +772,11 @@ export function WalletsPage() {
         </div>
 
         {loadingTransfers ? (
-          <div className="py-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
+          <div className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
             Đang tải lịch sử chuyển tiền...
           </div>
         ) : transfers.length === 0 ? (
-          <div className="py-12 text-center text-sm text-zinc-400 dark:text-zinc-500 px-4">
+          <div className="py-10 text-center text-sm text-zinc-400 dark:text-zinc-500 px-4">
             Chưa có giao dịch chuyển tiền nội bộ nào.
           </div>
         ) : (
@@ -779,11 +845,7 @@ export function WalletsPage() {
         {transferTotal > 0 && (
           <div className="px-4 py-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
             <span>
-              Tổng cộng{" "}
-              <strong className="text-zinc-800 dark:text-zinc-200">
-                {transferTotal}
-              </strong>{" "}
-              lượt chuyển · Trang {transferPage}/{totalTransferPages}
+              Trang {transferPage}/{totalTransferPages}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -882,18 +944,16 @@ export function WalletsPage() {
                 <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Số dư đầu kỳ (VNĐ)
                 </label>
-                <input
-                  type="number"
+                <MoneyInput
                   required
-                  min="0"
-                  step="0.01"
+                  allowZero
                   value={wInitialBalance}
-                  onChange={(e) => setWInitialBalance(e.target.value)}
-                  placeholder="0"
+                  onValueChange={setWInitialBalance}
+                  placeholder="Ví dụ: 1 000 000"
                   className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                 />
                 <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1">
-                  Số tiền thực tế đang có sẵn trong ví lúc bắt đầu theo dõi.
+                  Số tiền thực tế đang có sẵn trong ví lúc bắt đầu theo dõi (không âm).
                 </p>
               </div>
 
@@ -916,7 +976,9 @@ export function WalletsPage() {
                         }`}
                         style={{ backgroundColor: hex }}
                       >
-                        {selected && <Check className="h-4 w-4 text-[#111318]" strokeWidth={3} />}
+                        {selected && (
+                          <Check className="h-4 w-4 text-[#111318]" strokeWidth={3} />
+                        )}
                       </button>
                     );
                   })}
@@ -1030,14 +1092,11 @@ export function WalletsPage() {
                   <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Số tiền chuyển (VNĐ)
                   </label>
-                  <input
-                    type="number"
+                  <MoneyInput
                     required
-                    min="0.01"
-                    step="0.01"
                     value={transferAmount}
-                    onChange={(e) => setTransferAmount(e.target.value)}
-                    placeholder="500000"
+                    onValueChange={setTransferAmount}
+                    placeholder="500 000"
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
                 </div>

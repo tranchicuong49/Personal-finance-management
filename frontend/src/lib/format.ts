@@ -1,17 +1,82 @@
 import axios from "axios";
 
-const vndFormatter = new Intl.NumberFormat("vi-VN", {
-  style: "currency",
-  currency: "VND",
-  maximumFractionDigits: 2,
-});
+/**
+ * Định dạng con số tiền tệ tách nhóm 3 chữ số bằng dấu cách (ví dụ: 200 000, 19 600 000).
+ */
+export function formatMoneyNumber(amount: string | number): string {
+  const num = typeof amount === "string" ? Number(amount) : amount;
+  if (Number.isNaN(num) || !Number.isFinite(num)) {
+    return "0";
+  }
+
+  const sign = num < 0 ? "-" : "";
+  const absVal = Math.abs(num);
+  const rounded = Math.round(absVal * 100) / 100;
+  const isInteger = Math.abs(rounded - Math.trunc(rounded)) < 1e-9;
+
+  if (isInteger) {
+    const intPart = Math.trunc(rounded)
+      .toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return `${sign}${intPart}`;
+  }
+
+  const [intRaw, fracRaw] = rounded.toFixed(2).split(".");
+  const intPart = intRaw.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return `${sign}${intPart}.${fracRaw}`;
+}
 
 export function formatCurrency(amount: string | number): string {
-  const num = typeof amount === "string" ? Number(amount) : amount;
-  if (Number.isNaN(num)) {
-    return "0 ₫";
+  return `${formatMoneyNumber(amount)} ₫`;
+}
+
+/**
+ * Chuẩn hóa chuỗi người dùng đang gõ thành chuỗi số thuần gửi API (ví dụ: "200 000" -> "200000").
+ */
+export function normalizeRawMoneyString(input: string): string {
+  const cleaned = input.replace(/\s+/g, "").replace(/,/g, ".");
+  let result = "";
+  let hasDot = false;
+  let decimals = 0;
+
+  for (const ch of cleaned) {
+    if (ch >= "0" && ch <= "9") {
+      if (hasDot) {
+        if (decimals < 2) {
+          result += ch;
+          decimals += 1;
+        }
+      } else {
+        result += ch;
+      }
+    } else if (ch === "." && !hasDot) {
+      hasDot = true;
+      result += result === "" ? "0." : ".";
+    }
   }
-  return vndFormatter.format(num);
+
+  // Loại bỏ các số 0 thừa ở đầu (ví dụ "0500" -> "500", nhưng giữ "0" và "0.5")
+  if (result.length > 1 && result.startsWith("0") && !result.startsWith("0.")) {
+    result = result.replace(/^0+/, "") || "0";
+  }
+
+  return result;
+}
+
+/**
+ * Hiển thị chuỗi số thuần sang dạng nhóm 3 số cách nhau bởi dấu cách ngay trong ô input ("200000" -> "200 000").
+ */
+export function formatMoneyInputDisplay(rawNumeric: string): string {
+  if (!rawNumeric) {
+    return "";
+  }
+  const normalized = normalizeRawMoneyString(rawNumeric);
+  if (!normalized) {
+    return "";
+  }
+  const [intPart, fracPart] = normalized.split(".");
+  const groupedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return fracPart !== undefined ? `${groupedInt}.${fracPart}` : groupedInt;
 }
 
 export function formatDate(isoDate: string): string {

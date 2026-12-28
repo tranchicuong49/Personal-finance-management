@@ -19,6 +19,7 @@ from app.schemas.wallet import (
     WalletUpdate,
 )
 from app.services.wallet_service import (
+    InsufficientWalletBalanceError,
     SameWalletTransferError,
     WalletAlreadyExistsError,
     WalletInUseError,
@@ -88,7 +89,7 @@ def create_user_wallet_transfer(
     """Chuyển tiền nội bộ từ ví nguồn sang ví đích mà không tính vào thống kê thu/chi."""
     try:
         transfer = create_wallet_transfer(db, current_user, data)
-    except SameWalletTransferError as exc:
+    except (SameWalletTransferError, InsufficientWalletBalanceError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -155,6 +156,11 @@ def delete_user_wallet_transfer(
     """Xóa giao dịch chuyển ví nhập nhầm và hoàn lại số dư động cho hai ví liên quan."""
     try:
         delete_wallet_transfer(db, current_user, transfer_id)
+    except InsufficientWalletBalanceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except WalletTransferNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -199,6 +205,11 @@ def update_user_wallet(
     """Cập nhật tên, loại, số dư đầu kỳ, icon/color hoặc trạng thái lưu trữ của ví."""
     try:
         wallet = update_wallet(db, current_user, wallet_id, data)
+    except InsufficientWalletBalanceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except WalletAlreadyExistsError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
