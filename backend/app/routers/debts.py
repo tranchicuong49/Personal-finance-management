@@ -1,4 +1,4 @@
-"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40)."""
+"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40, UC-41)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -8,6 +8,7 @@ from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.debt import (
     DebtCreate,
+    DebtDetailResponse,
     DebtListResponse,
     DebtResponse,
     DebtStatus,
@@ -15,8 +16,10 @@ from app.schemas.debt import (
 )
 from app.services.debt_service import (
     DebtInvalidDateRangeError,
+    DebtNotFoundError,
     DebtWalletNotFoundError,
     create_debt,
+    get_debt_detail,
     get_debts,
 )
 
@@ -70,6 +73,27 @@ def create_user_debt(
             detail=str(exc),
         ) from exc
     except DebtWalletNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
+    "/{debt_id}",
+    response_model=DebtDetailResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xem chi tiết khoản nợ và lịch sử thanh toán từng đợt (UC-41)",
+)
+def read_user_debt_detail(
+    debt_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DebtDetailResponse:
+    """Lấy thông tin chi tiết một khoản nợ kèm tiến độ thanh toán và danh sách các đợt trả góp."""
+    try:
+        return get_debt_detail(db, current_user, debt_id)
+    except DebtNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),

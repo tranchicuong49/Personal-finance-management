@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Debt Management - UC-39 & UC-40."""
+"""Kiểm thử nhóm Debt Management - UC-39, UC-40 & UC-41."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -419,3 +419,125 @@ def test_get_debts_summary_sorting_filters_and_isolation_uc40(
         params={"wallet_id": wallet_a["id"]},
     ).json()
     assert by_wallet["total"] == 2
+
+
+def test_get_debt_detail_payments_history_ordering_and_isolation_uc41(
+    client,
+    db_session,
+    make_user_and_headers,
+):
+    """UC-41 (BR-01, BR-02, BR-21, BR-38): Xem chi tiết khoản nợ, lịch sử trả góp theo thứ tự thời gian và bảo vệ quyền sở hữu."""
+    # Guest chưa xác thực -> 401
+    assert client.get("/debts/1").status_code == 401
+
+    _, headers_a = make_user_and_headers("dtl_a", "dtla@example.com")
+    _, headers_b = make_user_and_headers("dtl_b", "dtlb@example.com")
+
+    # Khoản nợ không tồn tại -> 404
+    assert client.get("/debts/99999", headers=headers_a).status_code == 404
+
+    wallet_cash = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví Tiền mặt", "type": "cash", "initial_balance": "5000000.00"},
+    ).json()
+    wallet_bank = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví Techcombank", "type": "bank", "initial_balance": "15000000.00"},
+    ).json()
+
+    today = date.today()
+    twenty_days_ago = today - timedelta(days=20)
+    ten_days_ago = today - timedelta(days=10)
+    five_days_ago = today - timedelta(days=5)
+    yesterday = today - timedelta(days=1)
+
+    # 1. Khoản nợ chưa có đợt thanh toán nào -> payments=[], paid_amount=0.00
+    debt_resp = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Đặng Minh Khoa",
+            "type": "lend",
+            "principal_amount": "9000000.00",
+            "wallet_id": wallet_bank["id"],
+            "start_date": twenty_days_ago.isoformat(),
+            "due_date": yesterday.isoformat(),
+            "description": "Cho mượn vốn nhập hàng",
+        },
+    ).json()
+
+    initial_detail = client.get(f"/debts/{debt_resp['id']}", headers=headers_a)
+    assert initial_detail.status_code == 200
+    d0 = initial_detail.json()
+    assert d0["id"] == debt_resp["id"]
+    assert d0["payments"] == []
+    assert Decimal(d0["paid_amount"]) == Decimal("0.00")
+    assert Decimal(d0["remaining_amount"]) == Decimal("9000000.00")
+    assert Decimal(d0["progress_percentage"]) == Decimal("0.00")
+    assert d0["is_overdue"] is True
+    assert "user_id" not in d0
+
+    # 2. Thêm 3 đợt trả góp KHÔNG theo thứ tự ngày (và 2 đợt cùng ngày để test tie-breaker id ASC):
+    debt_obj = db_session.get(Debt, debt_resp["id"])
+    assert debt_obj is not None
+    p_late = DebtPayment(
+        debt_id=debt_obj.id,
+        user_id=debt_obj.user_id,
+        wallet_id=None,
+        amount=Decimal("1000000.00"),
+        payment_date=five_days_ago,
+        note="Đợt 3 trả tiền mặt ngoài ví",
+    )
+    p_early_1 = DebtPayment(
+        debt_id=debt_obj.id,
+        user_id=debt_obj.user_id,
+        wallet_id=wallet_cash["id"],
+        amount=Decimal("1500000.00"),
+        payment_date=ten_days_ago,
+        note="Đợt 1 sáng",
+    )
+    p_early_2 = DebtPayment(
+        debt_id=debt_obj.id,
+        user_id=debt_obj.user_id,
+        wallet_id=wallet_bank["id"],
+        amount=Decimal("500000.00"),
+        payment_date=ten_days_ago,
+        note="Đợt 2 chiều cùng ngày",
+    )
+    db_session.add_all([p_late, p_early_1, p_early_2])
+    db_session.commit()
+
+    # Kiểm tra GET /debts/{id} tổng hợp khớp tuyệt đối với 3 đợt thanh toán và sắp xếp đúng (payment_date ASC, id ASC)
+    detail_resp = client.get(f"/debts/{debt_resp['id']}", headers=headers_a)
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()
+    assert Decimal(detail["principal_amount"]) == Decimal("9000000.00")
+    assert Decimal(detail["paid_amount"]) == Decimal("3000000.00")
+    assert Decimal(detail["remaining_amount"]) == Decimal("6000000.00")
+    # 3,000,000 / 9,000,000 * 100 = 33.3333... -> làm tròn ROUND_HALF_UP = 33.33
+    assert Decimal(detail["progress_percentage"]) == Decimal("33.33")
+    assert len(detail["payments"]) == 3
+    assert [p["note"] for p in detail["payments"]] == [
+        "Đợt 1 sáng",
+        "Đợt 2 chiều cùng ngày",
+        "Đợt 3 trả tiền mặt ngoài ví",
+    ]
+    assert [Decimal(p["amount"]) for p in detail["payments"]] == [
+        Decimal("1500000.00"),
+        Decimal("500000.00"),
+        Decimal("1000000.00"),
+    ]
+    assert [p["wallet_id"] for p in detail["payments"]] == [
+        wallet_cash["id"],
+        wallet_bank["id"],
+        None,
+    ]
+    for p in detail["payments"]:
+        assert p["debt_id"] == debt_resp["id"]
+        assert "user_id" not in p
+        assert "created_at" in p
+
+    # 3. BR-01: User B truy cập vào debt_id của User A phải bị chặn với 404 Not Found (không lộ sự tồn tại của ID)
+    assert client.get(f"/debts/{debt_resp['id']}", headers=headers_b).status_code == 404

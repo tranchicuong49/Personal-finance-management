@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40)."""
+"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40, UC-41)."""
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
@@ -13,7 +13,9 @@ from app.models.user import User
 from app.models.wallet import Wallet
 from app.schemas.debt import (
     DebtCreate,
+    DebtDetailResponse,
     DebtListResponse,
+    DebtPaymentResponse,
     DebtResponse,
     DebtStatus,
     DebtType,
@@ -37,6 +39,10 @@ class DebtInvalidDateRangeError(Exception):
 
 class DebtWalletNotFoundError(Exception):
     """Ngoại lệ phát sinh khi ví liên kết không tồn tại hoặc không thuộc về user (BR-01)."""
+
+
+class DebtNotFoundError(Exception):
+    """Ngoại lệ phát sinh khi khoản nợ không tồn tại hoặc không thuộc về user (BR-01)."""
 
 
 def _verify_user_wallet(
@@ -91,6 +97,33 @@ def _build_debt_response(
         status=debt.status,  # type: ignore[arg-type]
         is_overdue=_compute_is_overdue(debt.status, debt.due_date),
         created_at=debt.created_at,
+    )
+
+
+def _build_debt_payment_response(payment: DebtPayment) -> DebtPaymentResponse:
+    """Chuẩn hóa phản hồi một đợt thanh toán nợ (loại bỏ user_id và định dạng 2 chữ số thập phân)."""
+    return DebtPaymentResponse(
+        id=payment.id,
+        debt_id=payment.debt_id,
+        wallet_id=payment.wallet_id,
+        amount=_quantize_decimal(payment.amount),
+        payment_date=payment.payment_date,
+        note=payment.note,
+        created_at=payment.created_at,
+    )
+
+
+def _build_debt_detail_response(
+    debt: Debt,
+    payments: list[DebtPayment],
+) -> DebtDetailResponse:
+    """Xây dựng phản hồi chi tiết khoản nợ kèm danh sách lịch sử các đợt thanh toán đồng nhất số liệu."""
+    payment_items = [_build_debt_payment_response(p) for p in payments]
+    paid_val = sum((p.amount for p in payment_items), ZERO_DECIMAL)
+    base_resp = _build_debt_response(debt, paid_amount=paid_val)
+    return DebtDetailResponse(
+        **base_resp.model_dump(),
+        payments=payment_items,
     )
 
 
@@ -268,3 +301,32 @@ def get_debts(
         net_debt_position=net_position,
         items=items,
     )
+
+
+def get_debt_detail(
+    db: Session,
+    current_user: User,
+    debt_id: int,
+) -> DebtDetailResponse:
+    """Lấy chi tiết một khoản nợ của user kèm lịch sử từng đợt thanh toán theo trình tự thời gian (UC-41)."""
+    debt_stmt = select(Debt).where(
+        Debt.id == debt_id,
+        Debt.user_id == current_user.id,
+    )
+    debt = db.scalar(debt_stmt)
+    if debt is None:
+        raise DebtNotFoundError("Không tìm thấy khoản nợ")
+
+    payments_stmt = (
+        select(DebtPayment)
+        .where(
+            DebtPayment.debt_id == debt.id,
+            DebtPayment.user_id == current_user.id,
+        )
+        .order_by(
+            DebtPayment.payment_date.asc(),
+            DebtPayment.id.asc(),
+        )
+    )
+    payments = list(db.scalars(payments_stmt).all())
+    return _build_debt_detail_response(debt, payments)

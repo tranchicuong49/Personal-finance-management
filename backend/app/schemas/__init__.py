@@ -8,7 +8,9 @@ from app.schemas.budget import (
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
 from app.schemas.debt import (
     DebtCreate,
+    DebtDetailResponse,
     DebtListResponse,
+    DebtPaymentResponse,
     DebtResponse,
     DebtStatus,
     DebtType,
@@ -107,5 +109,7 @@ __all__ = [
     "DebtStatus",
     "DebtCreate",
     "DebtResponse",
+    "DebtPaymentResponse",
+    "DebtDetailResponse",
     "DebtListResponse",
 ]

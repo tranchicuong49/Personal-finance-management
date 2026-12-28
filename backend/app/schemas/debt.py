@@ -1,4 +1,4 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho Sổ nợ - Debt (UC-39, UC-40)."""
+"""Định nghĩa dữ liệu tạo mới và phản hồi cho Sổ nợ - Debt (UC-39, UC-40, UC-41)."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -73,6 +73,24 @@ class DebtResponse(BaseModel):
     status: DebtStatus
     is_overdue: bool
     created_at: datetime
+
+
+class DebtPaymentResponse(BaseModel):
+    """Schema phản hồi thông tin một đợt thanh toán nợ trong lịch sử trả góp (không chứa user_id)."""
+
+    id: int
+    debt_id: int
+    wallet_id: int | None
+    amount: Decimal
+    payment_date: date
+    note: str | None
+    created_at: datetime
+
+
+class DebtDetailResponse(DebtResponse):
+    """Schema phản hồi chi tiết một khoản nợ kèm lịch sử từng đợt thanh toán (UC-41)."""
+
+    payments: list[DebtPaymentResponse]
 
 
 class DebtListResponse(BaseModel):
