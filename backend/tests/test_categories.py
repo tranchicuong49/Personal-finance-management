@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Category Management (UC-06 -> UC-10)."""
+"""Kiểm thử nhóm Category Management & Default Onboarding Categories (UC-06 -> UC-10, BR-23)."""
 
 
 def test_create_and_list_categories(client, make_user_and_headers):
@@ -195,3 +195,57 @@ def test_delete_category_and_br08(client, make_user_and_headers):
     assert del_ok.status_code == 204
     assert del_ok.content == b""
     assert client.get(f"/categories/{unused_cat['id']}", headers=headers_a).status_code == 404
+
+
+def test_default_categories_seeded_on_register_and_restore_br23(
+    client,
+    make_user_and_headers,
+):
+    """BR-23: Đăng ký tài khoản mới tự động có sẵn 15 danh mục cơ bản (10 chi + 5 thu), hỗ trợ lọc theo type và khôi phục mục đã xóa."""
+    assert client.post("/categories/seed-defaults").status_code == 401
+
+    _, headers = make_user_and_headers(
+        "onboard_user",
+        "onboard@example.com",
+        keep_default_categories=True,
+    )
+
+    all_cats = client.get("/categories", headers=headers).json()
+    assert len(all_cats) == 15
+
+    exp_cats = client.get(
+        "/categories",
+        headers=headers,
+        params={"type": "expense"},
+    ).json()
+    inc_cats = client.get(
+        "/categories",
+        headers=headers,
+        params={"type": "income"},
+    ).json()
+    assert len(exp_cats) == 10
+    assert len(inc_cats) == 5
+    assert {c["name"] for c in inc_cats} == {
+        "Lương",
+        "Thưởng & Phụ cấp",
+        "Kinh doanh & Freelance",
+        "Đầu tư & Tiền lãi",
+        "Thu nhập khác",
+    }
+
+    # Người dùng xóa thử 2 danh mục mặc định chưa dùng -> còn 13 danh mục
+    assert client.delete(f"/categories/{exp_cats[0]['id']}", headers=headers).status_code == 204
+    assert client.delete(f"/categories/{inc_cats[0]['id']}", headers=headers).status_code == 204
+    assert len(client.get("/categories", headers=headers).json()) == 13
+
+    # Bấm khôi phục danh mục mặc định -> chỉ chèn bù đúng 2 mục còn thiếu, tổng trở lại 15
+    restored = client.post("/categories/seed-defaults", headers=headers)
+    assert restored.status_code == 200
+    assert restored.json()["added_count"] == 2
+    assert restored.json()["total_count"] == 15
+
+    # Gọi lại lần nữa (idempotent) -> added_count = 0, không sinh trùng
+    again = client.post("/categories/seed-defaults", headers=headers)
+    assert again.status_code == 200
+    assert again.json()["added_count"] == 0
+    assert again.json()["total_count"] == 15

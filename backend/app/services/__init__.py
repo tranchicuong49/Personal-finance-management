@@ -16,6 +16,7 @@ from app.services.budget_service import (
     update_budget,
 )
 from app.services.category_service import (
+    DEFAULT_CATEGORIES,
     CategoryAlreadyExistsError,
     CategoryInUseError,
     CategoryTypeInUseError,
@@ -24,6 +25,7 @@ from app.services.category_service import (
     delete_category,
     get_categories,
     get_category_by_id,
+    seed_default_categories_for_user,
     update_category,
 )
 from app.services.debt_service import (
@@ -100,7 +102,9 @@ __all__ = [
     "logout_user",
     "change_password",
     "update_full_name",
+    "DEFAULT_CATEGORIES",
     "category_has_transactions",
+    "seed_default_categories_for_user",
     "create_category",
     "get_categories",
     "get_category_by_id",

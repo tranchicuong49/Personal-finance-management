@@ -347,7 +347,7 @@ sequenceDiagram
 | **BR-02** | Authentication | Người dùng phải đăng nhập hợp lệ trước khi sử dụng các API nghiệp vụ từ `UC-03` đến `UC-44`. |
 | **BR-03** | Unique Account | Mỗi người (1 `email` chuẩn hóa chữ thường) chỉ được đăng ký tối đa 1 tài khoản duy nhất; `username` và `email` là duy nhất không phân biệt hoa/thường trên toàn hệ thống. |
 | **BR-04** | Password Security | Mật khẩu phải được băm an toàn bằng Argon2; khi đổi mật khẩu (`UC-05`), các Refresh Token cũ phải bị thu hồi. |
-| **BR-23** | Default Onboarding Data | *(Mới v1)* Khi đăng ký tài khoản mới (`UC-01`), hệ thống tự động khởi tạo bộ danh mục thu/chi cơ bản để người dùng có thể ghi nhận giao dịch ngay. |
+| **BR-23** | Default Onboarding Data | *(Mới v1)* Khi đăng ký tài khoản mới (`UC-01`), hệ thống tự động khởi tạo bộ 15 danh mục cơ bản (10 Chi tiêu + 5 Thu nhập phổ biến) để người dùng ghi nhận giao dịch ngay; người dùng cũng có thể gọi khôi phục (`POST /categories/seed-defaults`) để bổ sung lại các mục mặc định đã xóa mà không ghi đè danh mục hiện có. |
 
 ### 5.2. Category Management Rules
 

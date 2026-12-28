@@ -17,6 +17,7 @@ from app.core.security import (
 )
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
+from app.services.category_service import seed_default_categories_for_user
 from app.schemas.user import (
     MessageResponse,
     TokenResponse,
@@ -72,6 +73,8 @@ def register_user(db: Session, user_in: UserCreate) -> UserResponse:
     )
     db.add(user)
     try:
+        db.flush()
+        seed_default_categories_for_user(db, user.id, commit=False)
         db.commit()
     except IntegrityError as exc:
         db.rollback()

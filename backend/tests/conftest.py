@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, delete, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -22,6 +22,7 @@ from app.db.base import Base  # noqa: E402
 from app.db.session import get_db  # noqa: E402
 from app.main import app as fastapi_app  # noqa: E402
 import app.models  # noqa: F401, E402
+from app.models.category import Category  # noqa: E402
 
 
 class SyncASGIClient:
@@ -120,6 +121,7 @@ def client(db_session: Session) -> Generator[SyncASGIClient, None, None]:
 @pytest.fixture()
 def make_user_and_headers(
     client: SyncASGIClient,
+    db_session: Session,
 ) -> Callable[..., tuple[dict[str, Any], dict[str, str]]]:
     """Helper tạo nhanh tài khoản mới và trả về (user_json, auth_headers)."""
 
@@ -127,12 +129,21 @@ def make_user_and_headers(
         username: str = "user01",
         email: str = "user01@example.com",
         password: str = "Password123",
+        *,
+        keep_default_categories: bool = False,
     ) -> tuple[dict[str, Any], dict[str, str]]:
         reg_resp = client.post(
             "/auth/register",
             json={"username": username, "email": email, "password": password},
         )
         assert reg_resp.status_code == 201, reg_resp.text
+        user_json = reg_resp.json()
+
+        if not keep_default_categories:
+            db_session.execute(
+                delete(Category).where(Category.user_id == user_json["id"])
+            )
+            db_session.commit()
 
         login_resp = client.post(
             "/auth/login",
@@ -142,6 +153,6 @@ def make_user_and_headers(
         token = login_resp.json()["access_token"]
         # Xóa cookie mặc định để các test nhiều user không dùng nhầm cookie của nhau
         client.cookies.clear()
-        return reg_resp.json(), {"Authorization": f"Bearer {token}"}
+        return user_json, {"Authorization": f"Bearer {token}"}
 
     return _create

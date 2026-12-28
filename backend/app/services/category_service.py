@@ -1,4 +1,6 @@
-"""Xử lý nghiệp vụ quản lý danh mục thu chi."""
+"""Xử lý nghiệp vụ quản lý danh mục thu chi và khởi tạo danh mục mặc định (BR-23)."""
+
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -10,6 +12,26 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.category import CategoryCreate, CategoryUpdate
+
+DEFAULT_CATEGORIES: tuple[tuple[str, Literal["income", "expense"]], ...] = (
+    # 10 danh mục Chi tiêu phổ biến
+    ("Ăn uống", "expense"),
+    ("Di chuyển", "expense"),
+    ("Nhà ở", "expense"),
+    ("Hóa đơn & Tiện ích", "expense"),
+    ("Mua sắm", "expense"),
+    ("Sức khỏe", "expense"),
+    ("Giáo dục", "expense"),
+    ("Giải trí & Du lịch", "expense"),
+    ("Quà tặng & Hiếu hỉ", "expense"),
+    ("Chi tiêu khác", "expense"),
+    # 5 danh mục Thu nhập phổ biến
+    ("Lương", "income"),
+    ("Thưởng & Phụ cấp", "income"),
+    ("Kinh doanh & Freelance", "income"),
+    ("Đầu tư & Tiền lãi", "income"),
+    ("Thu nhập khác", "income"),
+)
 
 
 class CategoryAlreadyExistsError(Exception):
@@ -80,16 +102,54 @@ def create_category(
     return category
 
 
+def seed_default_categories_for_user(
+    db: Session,
+    user_id: int,
+    *,
+    commit: bool = False,
+) -> list[Category]:
+    """Khởi tạo hoặc bổ sung các danh mục mặc định còn thiếu cho một user (BR-23, idempotent)."""
+    existing_stmt = select(Category.name, Category.type).where(
+        Category.user_id == user_id
+    )
+    existing_keys = {
+        (name.strip().lower(), cat_type)
+        for name, cat_type in db.execute(existing_stmt).all()
+    }
+
+    added: list[Category] = []
+    for default_name, default_type in DEFAULT_CATEGORIES:
+        key = (default_name.strip().lower(), default_type)
+        if key in existing_keys:
+            continue
+        cat = Category(
+            user_id=user_id,
+            name=default_name,
+            type=default_type,
+        )
+        db.add(cat)
+        added.append(cat)
+        existing_keys.add(key)
+
+    if commit and added:
+        db.commit()
+        for cat in added:
+            db.refresh(cat)
+
+    return added
+
+
 def get_categories(
     db: Session,
     current_user: User,
+    *,
+    category_type: Literal["income", "expense"] | None = None,
 ) -> list[Category]:
     """Lấy danh sách danh mục thuộc về người dùng hiện tại, sắp xếp theo id tăng dần (UC-07)."""
-    stmt = (
-        select(Category)
-        .where(Category.user_id == current_user.id)
-        .order_by(Category.id.asc())
-    )
+    stmt = select(Category).where(Category.user_id == current_user.id)
+    if category_type is not None:
+        stmt = stmt.where(Category.type == category_type)
+    stmt = stmt.order_by(Category.id.asc())
     return list(db.scalars(stmt).all())
 
 

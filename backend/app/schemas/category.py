@@ -61,3 +61,11 @@ class CategoryResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CategorySeedResponse(BaseModel):
+    """Schema phản hồi kết quả khởi tạo / khôi phục bộ danh mục mặc định (BR-23)."""
+
+    added_count: int
+    total_count: int
+    items: list[CategoryResponse]

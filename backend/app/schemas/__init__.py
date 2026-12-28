@@ -5,7 +5,12 @@ from app.schemas.budget import (
     BudgetUpdate,
     MonthlyBudgetListResponse,
 )
-from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
+from app.schemas.category import (
+    CategoryCreate,
+    CategoryResponse,
+    CategorySeedResponse,
+    CategoryUpdate,
+)
 from app.schemas.debt import (
     DebtCreate,
     DebtDetailResponse,
@@ -75,6 +80,7 @@ __all__ = [
     "CategoryCreate",
     "CategoryUpdate",
     "CategoryResponse",
+    "CategorySeedResponse",
     "TransactionCreate",
     "TransactionUpdate",
     "TransactionResponse",
