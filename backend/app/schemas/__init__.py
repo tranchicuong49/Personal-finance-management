@@ -14,6 +14,7 @@ from app.schemas.debt import (
     DebtResponse,
     DebtStatus,
     DebtType,
+    DebtUpdate,
 )
 from app.schemas.recurring import (
     RecurringCreate,
@@ -108,6 +109,7 @@ __all__ = [
     "DebtType",
     "DebtStatus",
     "DebtCreate",
+    "DebtUpdate",
     "DebtResponse",
     "DebtPaymentResponse",
     "DebtDetailResponse",

@@ -1,4 +1,4 @@
-"""Kiểm thử nhóm Debt Management - UC-39, UC-40 & UC-41."""
+"""Kiểm thử nhóm Debt Management - UC-39, UC-40, UC-41 & UC-42."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -541,3 +541,197 @@ def test_get_debt_detail_payments_history_ordering_and_isolation_uc41(
 
     # 3. BR-01: User B truy cập vào debt_id của User A phải bị chặn với 404 Not Found (không lộ sự tồn tại của ID)
     assert client.get(f"/debts/{debt_resp['id']}", headers=headers_b).status_code == 404
+
+
+def test_update_debt_guards_auto_settlement_wallet_sync_and_isolation_uc42(
+    client,
+    db_session,
+    make_user_and_headers,
+):
+    """UC-42 (BR-01, BR-25, BR-34, BR-36, BR-37, BR-38): Cập nhật khoản nợ, chặn giảm gốc dưới mức đã trả, tự động đóng/mở settled <-> ongoing và đồng bộ số dư ví."""
+    # Guest chưa xác thực -> 401
+    assert (
+        client.patch("/debts/1", json={"person_name": "Tên mới"}).status_code == 401
+    )
+
+    _, headers_a = make_user_and_headers("updd_a", "updda@example.com")
+    _, headers_b = make_user_and_headers("updd_b", "upddb@example.com")
+
+    # Khoản nợ không tồn tại -> 404
+    assert (
+        client.patch(
+            "/debts/99999",
+            headers=headers_a,
+            json={"person_name": "Không tồn tại"},
+        ).status_code
+        == 404
+    )
+
+    wallet_1 = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví BIDV", "type": "bank", "initial_balance": "10000000.00"},
+    ).json()
+    wallet_2 = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Ví MoMo", "type": "ewallet", "initial_balance": "5000000.00"},
+    ).json()
+    wallet_b = client.post(
+        "/wallets",
+        headers=headers_b,
+        json={"name": "Ví User B", "type": "cash", "initial_balance": "5000000.00"},
+    ).json()
+
+    today = date.today()
+    ten_days_ago = today - timedelta(days=10)
+    yesterday = today - timedelta(days=1)
+
+    # Tạo khoản Cho vay (lend) 5,000,000 xuất từ Ví BIDV (Ví BIDV còn 5,000,000), hạn hôm qua (is_overdue=True)
+    debt = client.post(
+        "/debts",
+        headers=headers_a,
+        json={
+            "person_name": "Hoàng Gia Huy",
+            "type": "lend",
+            "principal_amount": "5000000.00",
+            "wallet_id": wallet_1["id"],
+            "start_date": ten_days_ago.isoformat(),
+            "due_date": yesterday.isoformat(),
+            "description": "Cho mượn đợt đầu",
+        },
+    ).json()
+    debt_id = debt["id"]
+
+    # Giả lập đã trả góp 3,000,000 (không gắn ví thanh toán để kiểm tra độc lập số dư gốc trên ví)
+    debt_obj = db_session.get(Debt, debt_id)
+    assert debt_obj is not None
+    db_session.add(
+        DebtPayment(
+            debt_id=debt_obj.id,
+            user_id=debt_obj.user_id,
+            amount=Decimal("3000000.00"),
+            payment_date=today,
+            note="Đã thanh toán một phần",
+        )
+    )
+    db_session.commit()
+
+    # 1. BR-37: Cố tình giảm principal_amount xuống 2,500,000 (< 3,000,000 đã trả) -> 400 Bad Request
+    below_paid = client.patch(
+        f"/debts/{debt_id}",
+        headers=headers_a,
+        json={"principal_amount": "2500000.00"},
+    )
+    assert below_paid.status_code == 400
+
+    # 2. BR-36 (ongoing -> settled): Giảm principal_amount xuống đúng bằng 3,000,000 đã trả (ví dụ xóa nợ phần còn lại)
+    # -> Tự động chuyển status='settled', remaining_amount=0.00, is_overdue=False, và Ví BIDV tăng từ 5tr lên 7tr!
+    settle_resp = client.patch(
+        f"/debts/{debt_id}",
+        headers=headers_a,
+        json={"principal_amount": "3000000.00"},
+    )
+    assert settle_resp.status_code == 200
+    settled = settle_resp.json()
+    assert settled["status"] == "settled"
+    assert Decimal(settled["principal_amount"]) == Decimal("3000000.00")
+    assert Decimal(settled["paid_amount"]) == Decimal("3000000.00")
+    assert Decimal(settled["remaining_amount"]) == Decimal("0.00")
+    assert Decimal(settled["progress_percentage"]) == Decimal("100.00")
+    assert settled["is_overdue"] is False
+    assert Decimal(
+        client.get(f"/wallets/{wallet_1['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("7000000.00")
+
+    # 3. BR-36 (settled -> ongoing) + Chuyển nguồn ví (wallet_1 -> wallet_2) + Gỡ hạn trả (due_date=None):
+    # Tăng gốc lên 4,000,000 (> 3,000,000 đã trả) -> tự động mở lại status='ongoing', Ví BIDV hoàn về đủ 10tr, Ví MoMo trừ 4tr còn 1tr!
+    reopen_resp = client.patch(
+        f"/debts/{debt_id}",
+        headers=headers_a,
+        json={
+            "person_name": "  Hoàng Gia Huy (Mới)  ",
+            "principal_amount": "4000000.00",
+            "wallet_id": wallet_2["id"],
+            "due_date": None,
+            "description": "   ",
+        },
+    )
+    assert reopen_resp.status_code == 200
+    reopened = reopen_resp.json()
+    assert reopened["person_name"] == "Hoàng Gia Huy (Mới)"
+    assert reopened["status"] == "ongoing"
+    assert Decimal(reopened["remaining_amount"]) == Decimal("1000000.00")
+    assert Decimal(reopened["progress_percentage"]) == Decimal("75.00")
+    assert reopened["wallet_id"] == wallet_2["id"]
+    assert reopened["due_date"] is None
+    assert reopened["description"] is None
+    assert reopened["is_overdue"] is False
+
+    assert Decimal(
+        client.get(f"/wallets/{wallet_1['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("10000000.00")
+    assert Decimal(
+        client.get(f"/wallets/{wallet_2['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("1000000.00")
+
+    # 4. Gỡ liên kết ví (wallet_id=None) -> Ví MoMo hoàn lại đủ 5,000,000.00
+    unlink_resp = client.patch(
+        f"/debts/{debt_id}",
+        headers=headers_a,
+        json={"wallet_id": None},
+    )
+    assert unlink_resp.status_code == 200
+    assert unlink_resp.json()["wallet_id"] is None
+    assert Decimal(
+        client.get(f"/wallets/{wallet_2['id']}", headers=headers_a).json()[
+            "current_balance"
+        ]
+    ) == Decimal("5000000.00")
+
+    # 5. BR-34: Cập nhật due_date < start_date -> 400 Bad Request
+    assert (
+        client.patch(
+            f"/debts/{debt_id}",
+            headers=headers_a,
+            json={"due_date": (ten_days_ago - timedelta(days=2)).isoformat()},
+        ).status_code
+        == 400
+    )
+
+    # 6. BR-01: Gắn ví của User B hoặc User B cố tình PATCH khoản nợ của User A -> 404 Not Found
+    assert (
+        client.patch(
+            f"/debts/{debt_id}",
+            headers=headers_a,
+            json={"wallet_id": wallet_b["id"]},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.patch(
+            f"/debts/{debt_id}",
+            headers=headers_b,
+            json={"person_name": "Chiếm quyền"},
+        ).status_code
+        == 404
+    )
+
+    # 7. Kiểm tra ràng buộc Schema PATCH (422): payload rỗng, gán null cho trường bắt buộc, hoặc gửi trường cấm (type/status)
+    for bad_patch in (
+        {},
+        {"person_name": None},
+        {"person_name": "   "},
+        {"principal_amount": None},
+        {"start_date": None},
+        {"type": "borrow"},
+        {"status": "settled"},
+    ):
+        resp = client.patch(f"/debts/{debt_id}", headers=headers_a, json=bad_patch)
+        assert resp.status_code == 422, bad_patch

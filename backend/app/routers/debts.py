@@ -1,4 +1,4 @@
-"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40, UC-41)."""
+"""API quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-42)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -13,14 +13,17 @@ from app.schemas.debt import (
     DebtResponse,
     DebtStatus,
     DebtType,
+    DebtUpdate,
 )
 from app.services.debt_service import (
     DebtInvalidDateRangeError,
     DebtNotFoundError,
+    DebtPrincipalBelowPaidError,
     DebtWalletNotFoundError,
     create_debt,
     get_debt_detail,
     get_debts,
+    update_debt,
 )
 
 router = APIRouter(prefix="/debts", tags=["Debts"])
@@ -94,6 +97,33 @@ def read_user_debt_detail(
     try:
         return get_debt_detail(db, current_user, debt_id)
     except DebtNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.patch(
+    "/{debt_id}",
+    response_model=DebtResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật thông tin khoản nợ (UC-42)",
+)
+def update_user_debt(
+    debt_id: int,
+    data: DebtUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DebtResponse:
+    """Chỉnh sửa thông tin khoản nợ, kiểm tra gốc không thấp hơn số tiền đã trả và tự động đồng bộ trạng thái tất toán."""
+    try:
+        return update_debt(db, current_user, debt_id, data)
+    except (DebtInvalidDateRangeError, DebtPrincipalBelowPaidError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except (DebtNotFoundError, DebtWalletNotFoundError) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),

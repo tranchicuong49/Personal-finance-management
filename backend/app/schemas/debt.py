@@ -1,10 +1,10 @@
-"""Định nghĩa dữ liệu tạo mới và phản hồi cho Sổ nợ - Debt (UC-39, UC-40, UC-41)."""
+"""Định nghĩa dữ liệu tạo mới, cập nhật và phản hồi cho Sổ nợ - Debt (UC-39..UC-42)."""
 
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 DebtType = Literal["lend", "borrow"]
 DebtStatus = Literal["ongoing", "settled"]
@@ -54,6 +54,49 @@ class DebtCreate(BaseModel):
     @classmethod
     def normalize_description(cls, value: str | None) -> str | None:
         return _normalize_optional_text(value)
+
+
+class DebtUpdate(BaseModel):
+    """Schema nhận dữ liệu cập nhật thông tin khoản nợ theo cơ chế PATCH từng phần (UC-42)."""
+
+    person_name: str | None = Field(default=None, min_length=1, max_length=100)
+    principal_amount: Decimal | None = Field(
+        default=None,
+        gt=Decimal("0"),
+        lt=Decimal("10000000000000"),
+        max_digits=15,
+        decimal_places=2,
+    )
+    wallet_id: int | None = Field(default=None, gt=0)
+    start_date: date | None = None
+    due_date: date | None = None
+    description: str | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("person_name")
+    @classmethod
+    def validate_person_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_person_name(value)
+
+    @field_validator("description")
+    @classmethod
+    def normalize_description(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value)
+
+    @model_validator(mode="after")
+    def validate_non_empty_and_non_null_fields(self) -> "DebtUpdate":
+        if not self.model_fields_set:
+            raise ValueError("Phải gửi ít nhất một trường để cập nhật")
+        for required_if_set in ("person_name", "principal_amount", "start_date"):
+            if (
+                required_if_set in self.model_fields_set
+                and getattr(self, required_if_set) is None
+            ):
+                raise ValueError(f"Trường '{required_if_set}' không được là null")
+        return self
 
 
 class DebtResponse(BaseModel):

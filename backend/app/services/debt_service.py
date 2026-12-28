@@ -1,4 +1,4 @@
-"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39, UC-40, UC-41)."""
+"""Xử lý nghiệp vụ quản lý Sổ nợ cá nhân - Đi vay & Cho vay (UC-39..UC-42)."""
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
@@ -19,6 +19,7 @@ from app.schemas.debt import (
     DebtResponse,
     DebtStatus,
     DebtType,
+    DebtUpdate,
 )
 
 TWO_PLACES = Decimal("0.01")
@@ -43,6 +44,10 @@ class DebtWalletNotFoundError(Exception):
 
 class DebtNotFoundError(Exception):
     """Ngoại lệ phát sinh khi khoản nợ không tồn tại hoặc không thuộc về user (BR-01)."""
+
+
+class DebtPrincipalBelowPaidError(Exception):
+    """Ngoại lệ phát sinh khi cập nhật giảm principal_amount thấp hơn tổng tiền đã thanh toán (BR-37)."""
 
 
 def _verify_user_wallet(
@@ -330,3 +335,76 @@ def get_debt_detail(
     )
     payments = list(db.scalars(payments_stmt).all())
     return _build_debt_detail_response(debt, payments)
+
+
+def _get_debt_paid_amount(
+    db: Session,
+    current_user: User,
+    debt_id: int,
+) -> Decimal:
+    """Tính tổng số tiền đã thanh toán của một khoản nợ thuộc về user hiện tại."""
+    paid_stmt = select(func.coalesce(func.sum(DebtPayment.amount), 0)).where(
+        DebtPayment.debt_id == debt_id,
+        DebtPayment.user_id == current_user.id,
+    )
+    return _quantize_decimal(db.scalar(paid_stmt))
+
+
+def update_debt(
+    db: Session,
+    current_user: User,
+    debt_id: int,
+    data: DebtUpdate,
+) -> DebtResponse:
+    """Cập nhật thông tin khoản nợ, bảo vệ trần đã trả (BR-37) và tự động đồng bộ trạng thái tất toán (BR-36) (UC-42)."""
+    debt_stmt = (
+        select(Debt)
+        .where(
+            Debt.id == debt_id,
+            Debt.user_id == current_user.id,
+        )
+        .with_for_update()
+    )
+    debt = db.scalar(debt_stmt)
+    if debt is None:
+        raise DebtNotFoundError("Không tìm thấy khoản nợ")
+
+    updates = data.model_dump(exclude_unset=True)
+    paid_val = _get_debt_paid_amount(db, current_user, debt.id)
+
+    new_start_date: date = updates.get("start_date", debt.start_date)
+    new_due_date: date | None = (
+        updates["due_date"] if "due_date" in updates else debt.due_date
+    )
+    if new_due_date is not None and new_due_date < new_start_date:
+        raise DebtInvalidDateRangeError("due_date không được nhỏ hơn start_date")
+
+    new_principal = (
+        _quantize_decimal(updates["principal_amount"])
+        if "principal_amount" in updates
+        else _quantize_decimal(debt.principal_amount)
+    )
+    if new_principal < paid_val:
+        raise DebtPrincipalBelowPaidError(
+            "Số tiền gốc không được nhỏ hơn tổng số tiền đã thanh toán"
+        )
+
+    if "wallet_id" in updates and updates["wallet_id"] != debt.wallet_id:
+        _verify_user_wallet(db, current_user, updates["wallet_id"])
+
+    for field_name, field_value in updates.items():
+        setattr(debt, field_name, field_value)
+
+    # BR-36: Tự động chuyển sang 'settled' nếu gốc == đã trả, hoặc mở lại 'ongoing' nếu gốc > đã trả
+    debt.status = "settled" if new_principal == paid_val else "ongoing"
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "wallet_id" in updates and updates["wallet_id"] is not None:
+            _verify_user_wallet(db, current_user, updates["wallet_id"])
+        raise DebtInvalidDateRangeError("Dữ liệu cập nhật khoản nợ không hợp lệ") from exc
+
+    db.refresh(debt)
+    return _build_debt_response(debt, paid_amount=paid_val)
