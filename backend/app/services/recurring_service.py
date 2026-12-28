@@ -4,7 +4,7 @@ import calendar
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import and_, not_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -78,6 +78,11 @@ def advance_date_by_frequency(
     raise ValueError(f"Chu kỳ không hợp lệ: {frequency}")
 
 
+def _fmt_vn_date(value: date) -> str:
+    """Định dạng ngày sang chuỗi dd/mm/yyyy thân thiện cho thông báo tiếng Việt."""
+    return value.strftime("%d/%m/%Y")
+
+
 def _fast_forward_next_run_date_for_reactivation(
     next_run_date: date,
     *,
@@ -98,7 +103,7 @@ def _fast_forward_next_run_date_for_reactivation(
         )
     if end_date is not None and candidate > end_date:
         raise RecurringRuleExpiredError(
-            "Mẫu định kỳ đã quá ngày kết thúc (end_date); hãy gia hạn end_date trước khi bật lại"
+            f"Lịch định kỳ đã quá ngày kết thúc ({_fmt_vn_date(end_date)}); hãy gia hạn ngày kết thúc trước khi bật lại."
         )
     return candidate
 
@@ -126,7 +131,9 @@ def create_recurring_rule(
 ) -> RecurringTransaction:
     """Tạo mới một mẫu giao dịch định kỳ tự động cho người dùng hiện tại (UC-33)."""
     if data.end_date is not None and data.end_date < data.start_date:
-        raise RecurringInvalidDateRangeError("end_date không được nhỏ hơn start_date")
+        raise RecurringInvalidDateRangeError(
+            f"Ngày kết thúc không được nhỏ hơn ngày bắt đầu ({_fmt_vn_date(data.start_date)})."
+        )
 
     category = get_category_by_id(db, current_user, data.category_id)
     if category is None:
@@ -176,16 +183,38 @@ def get_recurring_rules(
     current_user: User,
     *,
     is_active: bool | None = None,
+    lifecycle_status: Literal["active", "expired", "paused"] | None = None,
     tx_type: Literal["income", "expense"] | None = None,
     frequency: RecurringFrequency | None = None,
     due_only: bool = False,
 ) -> RecurringListResponse:
-    """Lấy danh sách mẫu giao dịch định kỳ của user, ưu tiên lịch đang chạy và sắp đến hạn lên đầu (UC-34)."""
+    """Lấy danh sách mẫu giao dịch định kỳ của user, hỗ trợ phân tách rõ Đang bật / Đến hạn cuối / Tạm dừng (UC-34)."""
     today = date.today()
     conditions: list[Any] = [RecurringTransaction.user_id == current_user.id]
 
-    if is_active is not None:
+    expired_condition = and_(
+        RecurringTransaction.is_active.is_(False),
+        RecurringTransaction.end_date.is_not(None),
+        or_(
+            RecurringTransaction.next_run_date > RecurringTransaction.end_date,
+            RecurringTransaction.end_date < today,
+        ),
+    )
+
+    if lifecycle_status == "active":
+        conditions.append(RecurringTransaction.is_active.is_(True))
+    elif lifecycle_status == "expired":
+        conditions.append(expired_condition)
+    elif lifecycle_status == "paused":
+        conditions.append(
+            and_(
+                RecurringTransaction.is_active.is_(False),
+                not_(expired_condition),
+            )
+        )
+    elif is_active is not None:
         conditions.append(RecurringTransaction.is_active == is_active)
+
     if tx_type is not None:
         conditions.append(RecurringTransaction.type == tx_type)
     if frequency is not None:
@@ -247,17 +276,19 @@ def update_recurring_rule(
     new_end_date = updates.get("end_date", rule.end_date)
 
     if new_end_date is not None and new_end_date < rule.start_date:
-        raise RecurringInvalidDateRangeError("end_date không được nhỏ hơn start_date")
+        raise RecurringInvalidDateRangeError(
+            f"Ngày kết thúc không được nhỏ hơn ngày bắt đầu ({_fmt_vn_date(rule.start_date)})."
+        )
 
     if "next_run_date" in updates:
         explicit_next = updates["next_run_date"]
         if explicit_next < rule.start_date:
             raise RecurringInvalidDateRangeError(
-                "next_run_date không được nhỏ hơn start_date"
+                f"Ngày chạy kế tiếp không được nhỏ hơn ngày bắt đầu ({_fmt_vn_date(rule.start_date)})."
             )
         if new_end_date is not None and explicit_next > new_end_date:
             raise RecurringInvalidDateRangeError(
-                "next_run_date không được lớn hơn end_date"
+                f"Ngày chạy kế tiếp không được lớn hơn ngày kết thúc ({_fmt_vn_date(new_end_date)})."
             )
 
     if "category_id" in updates or "type" in updates:

@@ -863,3 +863,92 @@ def test_process_due_recurring_catchup_idempotency_and_wallet_sync_uc36(
     # BR-01: Lịch đến hạn của User B vẫn còn nguyên chưa bị chạy hộ
     assert client.get("/recurring", headers=headers_b).json()["due_count"] == 1
     assert client.get("/transactions", headers=headers_b).json()["total"] == 0
+
+
+def test_recurring_lifecycle_status_paused_vs_expired_uc34_uc35(
+    client,
+    make_user_and_headers,
+):
+    """UC-34 & UC-35: Phân biệt rạch ròi lịch Đang bật (active), Đến hạn cuối (expired) và Tạm dừng theo mùa (paused)."""
+    _, headers = make_user_and_headers("rec_life", "reclife@example.com")
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    next_month = today + timedelta(days=30)
+
+    cat_swim = client.post(
+        "/categories",
+        headers=headers,
+        json={"name": "Đi bơi mùa hè", "type": "expense"},
+    ).json()
+    wallet = client.post(
+        "/wallets",
+        headers=headers,
+        json={"name": "Ví MB", "type": "bank", "initial_balance": "5000000.00"},
+    ).json()
+
+    # 1. Mẫu đang bật bình thường (active)
+    r_active = client.post(
+        "/recurring",
+        headers=headers,
+        json={
+            "category_id": cat_swim["id"],
+            "wallet_id": wallet["id"],
+            "amount": "500000.00",
+            "type": "expense",
+            "description": "Gửi gia đình",
+            "frequency": "monthly",
+            "start_date": next_month.isoformat(),
+        },
+    ).json()
+
+    # 2. Mẫu đi bơi theo mùa không đặt hạn cuối, chủ động bấm dừng (paused)
+    r_seasonal = client.post(
+        "/recurring",
+        headers=headers,
+        json={
+            "category_id": cat_swim["id"],
+            "wallet_id": wallet["id"],
+            "amount": "300000.00",
+            "type": "expense",
+            "description": "Vé bơi mùa hè",
+            "frequency": "monthly",
+            "start_date": next_month.isoformat(),
+        },
+    ).json()
+    toggled = client.post(f"/recurring/{r_seasonal['id']}/toggle", headers=headers)
+    assert toggled.status_code == 200
+    assert toggled.json()["is_active"] is False
+
+    # 3. Mẫu biết trước hạn cuối (yesterday -> today), sau khi thực thi xong sẽ chạm hạn cuối -> chuyển vào expired (Đến hạn)
+    r_fixed_term = client.post(
+        "/recurring",
+        headers=headers,
+        json={
+            "category_id": cat_swim["id"],
+            "wallet_id": wallet["id"],
+            "amount": "100000.00",
+            "type": "expense",
+            "description": "Khóa học ngắn hạn",
+            "frequency": "daily",
+            "start_date": yesterday.isoformat(),
+            "end_date": today.isoformat(),
+        },
+    ).json()
+    proc = client.post("/recurring/process", headers=headers)
+    assert proc.status_code == 200
+    assert proc.json()["deactivated_rules_count"] == 1
+
+    # Kiểm tra 3 bộ lọc lifecycle_status hoàn toàn tách biệt (không trùng lặp)
+    active_items = client.get(
+        "/recurring", headers=headers, params={"lifecycle_status": "active"}
+    ).json()["items"]
+    expired_items = client.get(
+        "/recurring", headers=headers, params={"lifecycle_status": "expired"}
+    ).json()["items"]
+    paused_items = client.get(
+        "/recurring", headers=headers, params={"lifecycle_status": "paused"}
+    ).json()["items"]
+
+    assert [item["id"] for item in active_items] == [r_active["id"]]
+    assert [item["id"] for item in expired_items] == [r_fixed_term["id"]]
+    assert [item["id"] for item in paused_items] == [r_seasonal["id"]]

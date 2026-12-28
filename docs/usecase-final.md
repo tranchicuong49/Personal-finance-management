@@ -409,7 +409,7 @@ sequenceDiagram
 | ID | Rule | Description |
 | :--- | :--- | :--- |
 | **BR-31** | Valid Recurring Schedule | Lịch định kỳ phải có `frequency` thuộc `('daily', 'weekly', 'monthly', 'yearly')` và nếu có `end_date` thì `end_date >= start_date`. |
-| **BR-32** | Idempotent Execution | Tiến trình sinh giao dịch định kỳ (`UC-36`) chỉ xử lý các mẫu có `is_active = true` và `next_run_date <= CURRENT_DATE`, tự động tịnh tiến `next_run_date` (và tự tắt `is_active` nếu vượt `end_date`), đảm bảo gọi nhiều lần trong ngày không bao giờ sinh trùng giao dịch. |
+| **BR-32** | Idempotent Execution & Lifecycle | Tiến trình sinh giao dịch định kỳ (`UC-36`) tự động xử lý các mẫu có `is_active = true` và `next_run_date <= CURRENT_DATE`, tịnh tiến `next_run_date` và đảm bảo gọi nhiều lần trong ngày không bao giờ sinh trùng giao dịch. Khi mẫu có đặt trước hạn cuối (`end_date`) chạy hết kỳ cuối (`next_run_date > end_date`), hệ thống tự động ngắt kích hoạt và phân loại sang trạng thái **Đến hạn (`expired`)** — tách biệt hoàn toàn với trạng thái **Tạm dừng (`paused`)** do người dùng chủ động dừng tạm để tái sử dụng lại sau. |
 | **BR-33** | Historical Preservation | Khi tạm dừng hoặc xóa mẫu giao dịch định kỳ, các giao dịch thực tế đã từng được sinh ra trong bảng `transactions` vẫn được giữ nguyên (`ON DELETE SET NULL`). |
 
 ### 5.9. Debt Management Rules *(Mới v1)*

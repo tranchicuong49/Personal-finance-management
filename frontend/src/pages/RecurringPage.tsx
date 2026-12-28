@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Clock,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -8,7 +15,6 @@ import {
   Trash2,
   Wallet,
   X,
-  Zap,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { MoneyInput } from "../components/MoneyInput";
@@ -37,10 +43,18 @@ const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
   yearly: "Hằng năm",
 };
 
-type StatusTab = "all" | "active" | "paused" | "due";
+type StatusTab = "all" | "active" | "expired" | "paused";
+
+function isRuleExpired(rule: RecurringRule, todayIso: string): boolean {
+  if (rule.is_active || !rule.end_date) {
+    return false;
+  }
+  return rule.next_run_date > rule.end_date || rule.end_date < todayIso;
+}
 
 export function RecurringPage() {
   const todayIso = todayIsoDate();
+  const hasAutoSyncedRef = useRef(false);
 
   const [rulesData, setRulesData] = useState<RecurringListResponse>({
     total: 0,
@@ -51,13 +65,12 @@ export function RecurringPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [wallets, setWallets] = useState<WalletItem[]>([]);
 
-  // Bộ lọc (UC-34)
+  // Bộ lọc vòng đời: Tất cả / Đang bật / Đến hạn (chạm hạn cuối) / Tạm dừng (UC-34)
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [filterType, setFilterType] = useState<"" | TransactionType>("");
   const [filterFreq, setFilterFreq] = useState<"" | RecurringFrequency>("");
 
   const [loading, setLoading] = useState(true);
-  const [processingDue, setProcessingDue] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -119,12 +132,9 @@ export function RecurringPage() {
 
   const fetchRecurringRules = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      const params: Record<string, string | boolean> = {};
-      if (statusTab === "active") params.is_active = true;
-      if (statusTab === "paused") params.is_active = false;
-      if (statusTab === "due") params.due_only = true;
+      const params: Record<string, string> = {};
+      if (statusTab !== "all") params.lifecycle_status = statusTab;
       if (filterType) params.type = filterType;
       if (filterFreq) params.frequency = filterFreq;
 
@@ -139,49 +149,54 @@ export function RecurringPage() {
     }
   }, [statusTab, filterType, filterFreq]);
 
-  useEffect(() => {
-    void fetchLookups();
-  }, [fetchLookups]);
-
-  useEffect(() => {
-    void fetchRecurringRules();
-  }, [fetchRecurringRules]);
-
-  // Thực thi tự động toàn bộ các lịch đã đến hạn (UC-36)
-  const handleProcessDueRules = async () => {
-    setError(null);
-    setSuccessMsg(null);
-    setProcessingDue(true);
+  // Tự động kiểm tra & sinh giao dịch định kỳ đã tới kỳ chạy (bao gồm chuyển lịch chạm hạn cuối sang "Đến hạn")
+  const autoSyncDueRules = useCallback(async (): Promise<RecurringProcessResponse | null> => {
     try {
       const res = await api.post<RecurringProcessResponse>("/recurring/process");
-      const {
-        processed_rules_count,
-        generated_transactions_count,
-        deactivated_rules_count,
-      } = res.data;
-
-      if (generated_transactions_count === 0) {
-        setSuccessMsg(
-          "Hiện không có mẫu giao dịch định kỳ nào đến hạn cần sinh giao dịch hôm nay."
-        );
-      } else {
-        const expiredNote =
-          deactivated_rules_count > 0
-            ? ` (${deactivated_rules_count} mẫu đã tự tắt do chạm ngày kết thúc)`
-            : "";
-        setSuccessMsg(
-          `Đã thực thi ${processed_rules_count} lịch đến hạn, tự động sinh ${generated_transactions_count} giao dịch thực tế và cập nhật số dư ví!${expiredNote}`
-        );
+      const { generated_transactions_count, deactivated_rules_count } = res.data;
+      if (generated_transactions_count > 0 || deactivated_rules_count > 0) {
+        const parts: string[] = [];
+        if (generated_transactions_count > 0) {
+          parts.push(
+            `Đã tự động ghi nhận ${generated_transactions_count} giao dịch định kỳ đến kỳ`
+          );
+        }
+        if (deactivated_rules_count > 0) {
+          parts.push(
+            `${deactivated_rules_count} lịch chạm hạn cuối đã chuyển sang mục Đến hạn`
+          );
+        }
+        setSuccessMsg(`${parts.join(" · ")}.`);
       }
-      await Promise.all([fetchRecurringRules(), fetchLookups()]);
+      return res.data;
     } catch (err) {
       setError(
-        extractErrorMessage(err, "Không thể thực thi các lịch định kỳ đến hạn.")
+        extractErrorMessage(
+          err,
+          "Một số lịch định kỳ đến kỳ chưa thể tự động trừ ví (vui lòng kiểm tra số dư ví)."
+        )
       );
-    } finally {
-      setProcessingDue(false);
+      return null;
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (hasAutoSyncedRef.current) {
+      return;
+    }
+    hasAutoSyncedRef.current = true;
+    void (async () => {
+      await autoSyncDueRules();
+      await Promise.all([fetchLookups(), fetchRecurringRules()]);
+    })();
+  }, [autoSyncDueRules, fetchLookups, fetchRecurringRules]);
+
+  useEffect(() => {
+    if (!hasAutoSyncedRef.current) {
+      return;
+    }
+    void fetchRecurringRules();
+  }, [fetchRecurringRules]);
 
   // Gạt công tắc Bật / Tắt nhanh 1 chạm (UC-35)
   const handleToggleRule = async (rule: RecurringRule) => {
@@ -191,14 +206,19 @@ export function RecurringPage() {
     try {
       const res = await api.post<RecurringRule>(`/recurring/${rule.id}/toggle`);
       const updated = res.data;
-      setSuccessMsg(
-        updated.is_active
-          ? `Đã kích hoạt lại lịch định kỳ (kỳ chạy tiếp theo: ${formatDate(
-              updated.next_run_date
-            )}).`
-          : "Đã tạm dừng lịch định kỳ."
-      );
-      await fetchRecurringRules();
+      if (updated.is_active && updated.next_run_date <= todayIso) {
+        await autoSyncDueRules();
+        await Promise.all([fetchRecurringRules(), fetchLookups()]);
+      } else {
+        setSuccessMsg(
+          updated.is_active
+            ? `Đã bật lại lịch định kỳ (kỳ kế tiếp: ${formatDate(
+                updated.next_run_date
+              )}).`
+            : "Đã chuyển lịch định kỳ sang mục Tạm dừng."
+        );
+        await fetchRecurringRules();
+      }
     } catch (err) {
       setError(
         extractErrorMessage(
@@ -342,7 +362,6 @@ export function RecurringPage() {
           next_run_date: scheduleDate,
           end_date: endDate ? endDate : null,
         });
-        setSuccessMsg("Đã cập nhật cấu hình lịch giao dịch định kỳ.");
       } else {
         await api.post("/recurring", {
           category_id: Number(categoryId),
@@ -354,14 +373,26 @@ export function RecurringPage() {
           start_date: scheduleDate,
           end_date: endDate ? endDate : null,
         });
-        setSuccessMsg(
-          scheduleDate <= todayIso
-            ? 'Đã tạo mẫu định kỳ mới! Lịch này đã đến hạn — bạn có thể bấm "Thực thi lịch đến hạn" để sinh giao dịch ngay.'
-            : "Đã thiết lập mẫu giao dịch định kỳ mới."
-        );
       }
       setModalOpen(false);
-      await fetchRecurringRules();
+      if (scheduleDate <= todayIso) {
+        const proc = await autoSyncDueRules();
+        if (!proc || proc.generated_transactions_count === 0) {
+          setSuccessMsg(
+            editingRule
+              ? "Đã cập nhật cấu hình lịch giao dịch định kỳ."
+              : "Đã thiết lập mẫu giao dịch định kỳ mới."
+          );
+        }
+        await Promise.all([fetchRecurringRules(), fetchLookups()]);
+      } else {
+        setSuccessMsg(
+          editingRule
+            ? "Đã cập nhật cấu hình lịch giao dịch định kỳ."
+            : "Đã thiết lập mẫu giao dịch định kỳ mới."
+        );
+        await fetchRecurringRules();
+      }
     } catch (err) {
       setFormError(
         extractErrorMessage(err, "Lưu mẫu giao dịch định kỳ thất bại.")
@@ -385,30 +416,6 @@ export function RecurringPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleProcessDueRules}
-            disabled={processingDue}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold border shadow-xs transition-colors cursor-pointer disabled:opacity-50 ${
-              rulesData.due_count > 0
-                ? "bg-[#121418] hover:bg-zinc-800 text-amber-400 border-amber-400/60 ring-2 ring-amber-400/20"
-                : "bg-[#121418] hover:bg-zinc-800 dark:bg-[#181B22] dark:hover:bg-zinc-800 text-zinc-200 border-zinc-800 dark:border-[#262A34]"
-            }`}
-          >
-            {rulesData.due_count > 0 ? (
-              <Zap className="h-4 w-4 text-amber-400" />
-            ) : (
-              <Play className="h-4 w-4 text-amber-400" />
-            )}
-            <span>
-              {processingDue
-                ? "Đang thực thi..."
-                : rulesData.due_count > 0
-                ? `Thực thi lịch đến hạn (${rulesData.due_count})`
-                : "Thực thi lịch đến hạn"}
-            </span>
-          </button>
-
           <button
             type="button"
             onClick={openCreateModal}
@@ -439,7 +446,7 @@ export function RecurringPage() {
             [
               { key: "all", label: "Tất cả" },
               { key: "active", label: "Đang bật" },
-              { key: "due", label: "Đến hạn" },
+              { key: "expired", label: "Đến hạn" },
               { key: "paused", label: "Tạm dừng" },
             ] as const
           ).map((tab) => (
@@ -520,7 +527,7 @@ export function RecurringPage() {
               ? walletMap.get(rule.wallet_id)
               : undefined;
             const isIncome = rule.type === "income";
-            const isDue = rule.is_active && rule.next_run_date <= todayIso;
+            const expired = isRuleExpired(rule, todayIso);
             const isToggling = togglingId === rule.id;
 
             return (
@@ -528,9 +535,7 @@ export function RecurringPage() {
                 key={rule.id}
                 className={`bg-white dark:bg-[#181B22] rounded-2xl border p-5 shadow-xs flex flex-col justify-between gap-4 transition-opacity ${
                   !rule.is_active
-                    ? "border-zinc-200 dark:border-[#262A34] opacity-70"
-                    : isDue
-                    ? "border-amber-400 dark:border-amber-400/60 ring-1 ring-amber-400/20"
+                    ? "border-zinc-200 dark:border-[#262A34] opacity-75"
                     : "border-zinc-200 dark:border-[#262A34]"
                 }`}
               >
@@ -550,39 +555,22 @@ export function RecurringPage() {
                       <span className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-xs font-semibold">
                         {FREQUENCY_LABELS[rule.frequency]}
                       </span>
-
-                      {isDue && (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F5B800]/20 text-amber-800 dark:text-amber-300 text-[11px] font-extrabold">
-                          <Clock className="h-3 w-3" />
-                          Đến hạn
-                        </span>
-                      )}
                     </div>
 
-                    {/* Công tắc gạt Toggle Bật / Tắt 1 chạm (UC-35) */}
-                    <button
-                      type="button"
-                      disabled={isToggling}
-                      onClick={() => handleToggleRule(rule)}
-                      title={
-                        rule.is_active
-                          ? "Đang bật — bấm để tạm dừng"
-                          : "Đang tạm dừng — bấm để kích hoạt lại"
-                      }
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
-                        rule.is_active
-                          ? "bg-[#F5B800]"
-                          : "bg-zinc-300 dark:bg-zinc-700"
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
-                          rule.is_active
-                            ? "translate-x-6 bg-[#111318]"
-                            : "translate-x-1 bg-white"
-                        }`}
-                      />
-                    </button>
+                    {/* Nhãn trạng thái gọn thay cho công tắc gạt cũ */}
+                    {rule.is_active ? (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold shrink-0">
+                        Đang bật
+                      </span>
+                    ) : expired ? (
+                      <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[11px] font-bold shrink-0">
+                        Đến hạn
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-[11px] font-bold shrink-0">
+                        Tạm dừng
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-baseline justify-between gap-3 mb-2">
@@ -613,31 +601,30 @@ export function RecurringPage() {
                         "Không gắn ví"
                       )}
                     </span>
-                    {rule.end_date && (
-                      <span>Kết thúc: {formatDate(rule.end_date)}</span>
-                    )}
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-zinc-100 dark:border-zinc-800/80 text-xs">
                   <div className="space-y-0.5">
-                    <p
-                      className={
-                        isDue
-                          ? "font-bold text-amber-700 dark:text-amber-300"
-                          : "text-zinc-600 dark:text-zinc-300"
-                      }
-                    >
+                    <p className="text-zinc-600 dark:text-zinc-300">
                       Kỳ kế tiếp:{" "}
-                      <strong>{formatDate(rule.next_run_date)}</strong>
+                      <strong>
+                        {expired
+                          ? "Đã hoàn tất"
+                          : formatDate(rule.next_run_date)}
+                      </strong>
                     </p>
-                    <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                      {rule.last_run_date
-                        ? `Chạy gần nhất: ${formatDate(rule.last_run_date)}`
-                        : `Bắt đầu từ: ${formatDate(rule.start_date)}`}
-                    </p>
+                    {rule.end_date && (
+                      <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                        Hạn cuối:{" "}
+                        <strong className="font-semibold text-zinc-600 dark:text-zinc-300">
+                          {formatDate(rule.end_date)}
+                        </strong>
+                      </p>
+                    )}
                   </div>
 
+                  {/* Cụm 3 nút thao tác: Chỉnh sửa -> Tạm dừng / Bật lại (Logo tam giác) -> Xóa */}
                   <div className="inline-flex items-center gap-1">
                     <button
                       type="button"
@@ -647,6 +634,33 @@ export function RecurringPage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
+
+                    <button
+                      type="button"
+                      disabled={isToggling || expired}
+                      onClick={() => handleToggleRule(rule)}
+                      title={
+                        expired
+                          ? "Lịch đã chạm hạn cuối đặt trước — bấm Chỉnh sửa để gia hạn nếu muốn chạy tiếp"
+                          : rule.is_active
+                          ? "Tạm dừng lịch định kỳ"
+                          : "Bật lại lịch định kỳ"
+                      }
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        expired
+                          ? "text-zinc-400 dark:text-zinc-600 opacity-35 cursor-not-allowed"
+                          : rule.is_active
+                          ? "text-zinc-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+                          : "text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15 cursor-pointer"
+                      }`}
+                    >
+                      {rule.is_active ? (
+                        <Pause className="h-4 w-4" />
+                      ) : (
+                        <Play className="h-4 w-4 fill-current" />
+                      )}
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => handleDeleteRule(rule)}
@@ -856,6 +870,14 @@ export function RecurringPage() {
                     onChange={(e) => setScheduleDate(e.target.value)}
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
+                  {editingRule && (
+                    <p className="mt-1 text-[11px] text-zinc-400 dark:text-zinc-500">
+                      Ngày bắt đầu:{" "}
+                      <span className="font-medium text-zinc-600 dark:text-zinc-300">
+                        {formatDate(editingRule.start_date)}
+                      </span>
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -868,6 +890,20 @@ export function RecurringPage() {
                     onChange={(e) => setEndDate(e.target.value)}
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
+                  {editingRule && (
+                    <p className="mt-1 text-[11px] text-zinc-400 dark:text-zinc-500">
+                      {editingRule.end_date ? (
+                        <>
+                          Ngày kết thúc ban đầu:{" "}
+                          <span className="font-medium text-zinc-600 dark:text-zinc-300">
+                            {formatDate(editingRule.end_date)}
+                          </span>
+                        </>
+                      ) : (
+                        "Ban đầu: Chưa đặt ngày kết thúc"
+                      )}
+                    </p>
+                  )}
                 </div>
               </div>
 

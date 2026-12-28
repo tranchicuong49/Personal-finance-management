@@ -43,17 +43,21 @@ router = APIRouter(prefix="/recurring", tags=["Recurring Transactions"])
 )
 def list_user_recurring_rules(
     is_active: bool | None = Query(default=None),
+    lifecycle_status: Literal["active", "expired", "paused"] | None = Query(
+        default=None
+    ),
     type: Literal["income", "expense"] | None = Query(default=None),
     frequency: RecurringFrequency | None = Query(default=None),
     due_only: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> RecurringListResponse:
-    """Lấy danh sách mẫu giao dịch định kỳ thuộc về người dùng đang đăng nhập kèm trạng thái đến hạn."""
+    """Lấy danh sách mẫu giao dịch định kỳ thuộc về người dùng đang đăng nhập kèm phân loại vòng đời."""
     return get_recurring_rules(
         db,
         current_user,
         is_active=is_active,
+        lifecycle_status=lifecycle_status,
         tx_type=type,
         frequency=frequency,
         due_only=due_only,
