@@ -2,10 +2,14 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   Pencil,
   Plus,
+  Repeat,
   RotateCcw,
+  Search,
   Trash2,
+  Wallet,
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -21,29 +25,59 @@ import type {
   Transaction,
   TransactionListResponse,
   TransactionType,
+  WalletItem,
+  WalletListResponse,
 } from "../types/api";
 
 const PAGE_SIZE = 10;
 
 export function TransactionsPage() {
   const [categories, setCategories] = useState<Category[]>([]);
+  const [wallets, setWallets] = useState<WalletItem[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+
+  // Bộ lọc đa tiêu chí (UC-16)
   const [order, setOrder] = useState<"desc" | "asc">("desc");
   const [filterType, setFilterType] = useState<"" | TransactionType>("");
   const [filterCategoryId, setFilterCategoryId] = useState<string>("");
+  const [filterWalletId, setFilterWalletId] = useState<string>("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [keywordInput, setKeywordInput] = useState("");
+  const [minAmountInput, setMinAmountInput] = useState("");
+  const [maxAmountInput, setMaxAmountInput] = useState("");
+
+  // Debounce từ khóa & khoảng tiền 350ms để gõ mượt không bắn request liên tục
+  const [debouncedFilters, setDebouncedFilters] = useState({
+    keyword: "",
+    minAmount: "",
+    maxAmount: "",
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedFilters({
+        keyword: keywordInput.trim(),
+        minAmount: minAmountInput.trim(),
+        maxAmount: maxAmountInput.trim(),
+      });
+      setPage(1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [keywordInput, minAmountInput, maxAmountInput]);
 
   const [loading, setLoading] = useState(true);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Modal state
+  // Modal state (UC-11, UC-14)
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [txType, setTxType] = useState<TransactionType>("expense");
   const [categoryId, setCategoryId] = useState<string>("");
+  const [walletId, setWalletId] = useState<string>("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [txDate, setTxDate] = useState(todayIsoDate());
@@ -63,29 +97,69 @@ export function TransactionsPage() {
     return map;
   }, [categories]);
 
+  const walletMap = useMemo(() => {
+    const map = new Map<number, WalletItem>();
+    for (const w of wallets) {
+      map.set(w.id, w);
+    }
+    return map;
+  }, [wallets]);
+
+  const activeWallets = useMemo(
+    () => wallets.filter((w) => !w.is_archived),
+    [wallets]
+  );
+
   const fetchCategories = useCallback(async () => {
     try {
       const res = await api.get<Category[]>("/categories");
       setCategories(res.data);
     } catch {
-      // Sẽ hiển thị lỗi ở luồng chính nếu cần
+      // Lỗi kết nối sẽ hiển thị ở luồng tải giao dịch chính
     }
   }, []);
+
+  const fetchWallets = useCallback(async () => {
+    try {
+      const res = await api.get<WalletListResponse>("/wallets", {
+        params: { include_archived: true },
+      });
+      setWallets(res.data.items);
+    } catch {
+      // Lỗi kết nối sẽ hiển thị ở luồng tải giao dịch chính
+    }
+  }, []);
+
+  const buildFilterQueryParams = useCallback(() => {
+    const params: Record<string, string | number> = { order };
+    if (filterType) params.type = filterType;
+    if (filterCategoryId) params.category_id = Number(filterCategoryId);
+    if (filterWalletId) params.wallet_id = Number(filterWalletId);
+    if (dateFrom) params.date_from = dateFrom;
+    if (dateTo) params.date_to = dateTo;
+    if (debouncedFilters.keyword) params.keyword = debouncedFilters.keyword;
+    if (debouncedFilters.minAmount) params.min_amount = debouncedFilters.minAmount;
+    if (debouncedFilters.maxAmount) params.max_amount = debouncedFilters.maxAmount;
+    return params;
+  }, [
+    order,
+    filterType,
+    filterCategoryId,
+    filterWalletId,
+    dateFrom,
+    dateTo,
+    debouncedFilters,
+  ]);
 
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params: Record<string, string | number> = {
+        ...buildFilterQueryParams(),
         page,
         page_size: PAGE_SIZE,
-        order,
       };
-      if (filterType) params.type = filterType;
-      if (filterCategoryId) params.category_id = Number(filterCategoryId);
-      if (dateFrom) params.date_from = dateFrom;
-      if (dateTo) params.date_to = dateTo;
-
       const res = await api.get<TransactionListResponse>("/transactions", {
         params,
       });
@@ -96,20 +170,68 @@ export function TransactionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, order, filterType, filterCategoryId, dateFrom, dateTo]);
+  }, [buildFilterQueryParams, page]);
 
   useEffect(() => {
     void fetchCategories();
-  }, [fetchCategories]);
+    void fetchWallets();
+  }, [fetchCategories, fetchWallets]);
 
   useEffect(() => {
     void fetchTransactions();
   }, [fetchTransactions]);
 
+  // Xuất file CSV theo đúng bộ lọc hiện tại (UC-37)
+  const handleExportCsv = async () => {
+    setError(null);
+    setExportingCsv(true);
+    try {
+      const params = buildFilterQueryParams();
+      const res = await api.get<Blob>("/transactions/export", {
+        params,
+        responseType: "blob",
+      });
+
+      let filename = `lym_transactions_${todayIsoDate()}.csv`;
+      const disposition = res.headers["content-disposition"] as string | undefined;
+      if (disposition) {
+        const match = /filename="?([^";]+)"?/i.exec(disposition);
+        if (match?.[1]) {
+          filename = match[1];
+        }
+      }
+
+      const blobUrl = window.URL.createObjectURL(res.data);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      setError(extractErrorMessage(err, "Không thể xuất file CSV."));
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const matchingModalCategories = useMemo(
     () => categories.filter((c) => c.type === txType),
     [categories, txType]
   );
+
+  // Danh sách ví trong Modal: toàn bộ ví đang hoạt động + ví lưu trữ (nếu giao dịch cũ đang gắn ví lưu trữ đó)
+  const modalSelectableWallets = useMemo(() => {
+    if (!editing?.wallet_id) {
+      return activeWallets;
+    }
+    const currentWallet = walletMap.get(editing.wallet_id);
+    if (currentWallet && currentWallet.is_archived) {
+      return [...activeWallets, currentWallet];
+    }
+    return activeWallets;
+  }, [activeWallets, editing, walletMap]);
 
   const handleModalTypeChange = (nextType: TransactionType) => {
     setTxType(nextType);
@@ -126,6 +248,8 @@ export function TransactionsPage() {
 
     setTxType(resolvedType);
     setCategoryId(fallbackCat ? String(fallbackCat.id) : "");
+    // Tự động gợi ý chọn sẵn ví đang hoạt động đầu tiên (vẫn cho phép gỡ về "Không gắn ví")
+    setWalletId(activeWallets.length > 0 ? String(activeWallets[0].id) : "");
     setAmount("");
     setDescription("");
     setTxDate(todayIsoDate());
@@ -164,10 +288,12 @@ export function TransactionsPage() {
     setEditing(tx);
     setTxType(tx.type);
     setCategoryId(String(tx.category_id));
+    setWalletId(tx.wallet_id ? String(tx.wallet_id) : "");
     setAmount(tx.amount);
     setDescription(tx.description || "");
     setTxDate(tx.transaction_date);
     setFormError(null);
+    setQuickCatOpen(false);
     setModalOpen(true);
   };
 
@@ -182,6 +308,7 @@ export function TransactionsPage() {
     try {
       const payload = {
         category_id: Number(categoryId),
+        wallet_id: walletId ? Number(walletId) : null,
         amount: amount.trim(),
         type: txType,
         description: description.trim() ? description.trim() : null,
@@ -193,7 +320,7 @@ export function TransactionsPage() {
         await api.post("/transactions", payload);
       }
       setModalOpen(false);
-      await fetchTransactions();
+      await Promise.all([fetchTransactions(), fetchWallets()]);
     } catch (err) {
       setFormError(extractErrorMessage(err, "Lưu giao dịch thất bại."));
     } finally {
@@ -213,6 +340,7 @@ export function TransactionsPage() {
       } else {
         await fetchTransactions();
       }
+      await fetchWallets();
     } catch (err) {
       setError(extractErrorMessage(err, "Không thể xóa giao dịch."));
     }
@@ -221,11 +349,28 @@ export function TransactionsPage() {
   const resetFilters = () => {
     setFilterType("");
     setFilterCategoryId("");
+    setFilterWalletId("");
     setDateFrom("");
     setDateTo("");
+    setKeywordInput("");
+    setMinAmountInput("");
+    setMaxAmountInput("");
+    setDebouncedFilters({ keyword: "", minAmount: "", maxAmount: "" });
     setOrder("desc");
     setPage(1);
   };
+
+  const hasActiveFilters = Boolean(
+    filterType ||
+      filterCategoryId ||
+      filterWalletId ||
+      dateFrom ||
+      dateTo ||
+      keywordInput.trim() ||
+      minAmountInput.trim() ||
+      maxAmountInput.trim() ||
+      order !== "desc"
+  );
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -237,49 +382,71 @@ export function TransactionsPage() {
             Lịch sử giao dịch
           </h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-            Ghi nhận, tìm kiếm và lọc toàn bộ các khoản thu chi cá nhân
+            Ghi nhận thu chi gắn với từng ví tiền, tìm kiếm nâng cao và xuất báo cáo CSV
           </p>
         </div>
-        <button
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#EAB308] text-[#111318] font-bold px-4 py-2.5 text-sm shadow-xs transition-colors cursor-pointer"
-        >
-          <Plus className="h-4 w-4" strokeWidth={2.5} />
-          Thêm giao dịch
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={exportingCsv}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#121418] hover:bg-zinc-800 dark:bg-[#181B22] dark:hover:bg-zinc-800 disabled:opacity-50 text-amber-400 border border-zinc-800 dark:border-[#262A34] font-semibold px-4 py-2.5 text-sm shadow-xs transition-colors cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+            {exportingCsv ? "Đang xuất..." : "Xuất CSV"}
+          </button>
+
+          <button
+            onClick={openCreateModal}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#EAB308] text-[#111318] font-bold px-4 py-2.5 text-sm shadow-xs transition-colors cursor-pointer"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+            Thêm giao dịch
+          </button>
+        </div>
       </div>
 
-      {/* Bộ lọc (UC-16) */}
-      <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-4 sm:p-5 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      {/* Bộ lọc đa chiều nâng cao (UC-16: Từ khóa, Ví, Danh mục, Khoảng ngày & Khoảng tiền) */}
+      <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] p-4 sm:p-5 shadow-xs space-y-3">
+        {/* Hàng 1: Tìm kiếm từ khóa + Ví tiền + Loại + Danh mục */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Từ ngày
+              Tìm theo mô tả / danh mục
             </label>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
-            />
+            <div className="relative">
+              <Search className="h-4 w-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+                placeholder="Gõ từ khóa cần tìm..."
+                className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 pl-9 pr-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
-              Đến ngày
+              Nguồn ví
             </label>
-            <input
-              type="date"
-              value={dateTo}
+            <select
+              value={filterWalletId}
               onChange={(e) => {
-                setDateTo(e.target.value);
+                setFilterWalletId(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
-            />
+              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 px-3 py-2 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
+            >
+              <option value="">Tất cả các ví</option>
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                  {w.is_archived ? " (Lưu trữ)" : ""}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -322,6 +489,69 @@ export function TransactionsPage() {
                 ))}
             </select>
           </div>
+        </div>
+
+        {/* Hàng 2: Khoảng ngày + Khoảng số tiền + Sắp xếp + Reset */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
+          <div>
+            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+              Từ ngày
+            </label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+              Đến ngày
+            </label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+              Số tiền từ (VNĐ)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1000"
+              value={minAmountInput}
+              onChange={(e) => setMinAmountInput(e.target.value)}
+              placeholder="0"
+              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+              Đến số tiền (VNĐ)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1000"
+              value={maxAmountInput}
+              onChange={(e) => setMaxAmountInput(e.target.value)}
+              placeholder="Không giới hạn"
+              className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+            />
+          </div>
 
           <div className="flex items-end gap-2">
             <div className="flex-1">
@@ -343,8 +573,12 @@ export function TransactionsPage() {
             <button
               type="button"
               onClick={resetFilters}
-              title="Đặt lại bộ lọc"
-              className="p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              title="Đặt lại toàn bộ bộ lọc"
+              className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
+                hasActiveFilters
+                  ? "border-amber-400 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20"
+                  : "border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              }`}
             >
               <RotateCcw className="h-4 w-4" />
             </button>
@@ -389,6 +623,7 @@ export function TransactionsPage() {
                 <tr className="border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/80 dark:bg-[#12141A] text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase">
                   <th className="py-3.5 px-4">Ngày</th>
                   <th className="py-3.5 px-4">Danh mục</th>
+                  <th className="py-3.5 px-4">Ví tiền</th>
                   <th className="py-3.5 px-4">Mô tả</th>
                   <th className="py-3.5 px-4 text-right">Số tiền</th>
                   <th className="py-3.5 px-4 text-right">Thao tác</th>
@@ -397,7 +632,11 @@ export function TransactionsPage() {
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-sm">
                 {transactions.map((tx) => {
                   const cat = categoryMap.get(tx.category_id);
+                  const txWallet = tx.wallet_id
+                    ? walletMap.get(tx.wallet_id)
+                    : undefined;
                   const isIncome = tx.type === "income";
+
                   return (
                     <tr
                       key={tx.id}
@@ -417,12 +656,46 @@ export function TransactionsPage() {
                           {cat ? cat.name : `#${tx.category_id}`}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-zinc-700 dark:text-zinc-200 max-w-xs truncate">
-                        {tx.description || (
-                          <span className="text-zinc-400 dark:text-zinc-500 italic">
-                            Không có mô tả
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        {txWallet ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-medium">
+                            <span
+                              className="h-2 w-2 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: txWallet.color || "#F5B800",
+                              }}
+                            />
+                            {txWallet.name}
+                          </span>
+                        ) : tx.wallet_id ? (
+                          <span className="text-xs text-zinc-500">
+                            Ví #{tx.wallet_id}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                            —
                           </span>
                         )}
+                      </td>
+                      <td className="py-3.5 px-4 text-zinc-700 dark:text-zinc-200 max-w-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate">
+                            {tx.description || (
+                              <span className="text-zinc-400 dark:text-zinc-500 italic">
+                                Không có mô tả
+                              </span>
+                            )}
+                          </span>
+                          {tx.recurring_id && (
+                            <span
+                              title="Sinh tự động từ lịch định kỳ"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold shrink-0"
+                            >
+                              <Repeat className="h-2.5 w-2.5" />
+                              Định kỳ
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td
                         className={`py-3.5 px-4 whitespace-nowrap text-right font-semibold ${
@@ -605,6 +878,44 @@ export function TransactionsPage() {
                     ))}
                   </select>
                 )}
+              </div>
+
+              {/* Ô chọn Ví tiền (tự động cộng/trừ số dư ví theo BR-25) */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                    Ví tiền / Nguồn tiền
+                  </label>
+                  {wallets.length === 0 && (
+                    <Link
+                      to="/wallets"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                    >
+                      <Wallet className="h-3 w-3" />
+                      Tạo ví mới
+                    </Link>
+                  )}
+                </div>
+                <select
+                  value={walletId}
+                  onChange={(e) => setWalletId(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 px-3.5 py-2.5 text-sm bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 focus:border-amber-500 focus:outline-none"
+                >
+                  <option value="">-- Không gắn ví --</option>
+                  {modalSelectableWallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} ({formatCurrency(w.current_balance)})
+                      {w.is_archived ? " — Đã lưu trữ" : ""}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1">
+                  {walletId
+                    ? txType === "expense"
+                      ? "Số tiền chi sẽ tự động khấu trừ khỏi số dư ví đã chọn."
+                      : "Số tiền thu sẽ tự động cộng vào số dư ví đã chọn."
+                    : "Không chọn ví: giao dịch chỉ ghi vào thống kê Thu/Chi, không đổi số dư ví."}
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

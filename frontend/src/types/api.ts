@@ -37,6 +37,8 @@ export interface CategoryUpdatePayload {
 export interface Transaction {
   id: number;
   category_id: number;
+  wallet_id: number | null;
+  recurring_id: number | null;
   amount: string;
   type: TransactionType;
   description: string | null;
@@ -53,6 +55,7 @@ export interface TransactionListResponse {
 
 export interface TransactionCreatePayload {
   category_id: number;
+  wallet_id?: number | null;
   amount: string;
   type: TransactionType;
   description?: string | null;
@@ -61,6 +64,7 @@ export interface TransactionCreatePayload {
 
 export interface TransactionUpdatePayload {
   category_id?: number;
+  wallet_id?: number | null;
   amount?: string;
   type?: TransactionType;
   description?: string | null;

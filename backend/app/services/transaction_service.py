@@ -19,15 +19,22 @@ from app.services.category_service import get_category_by_id
 
 CSV_DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 CSV_EXPORT_HEADERS = [
-    "id",
-    "transaction_date",
-    "type",
-    "category_id",
-    "category_name",
-    "amount",
-    "description",
-    "created_at",
+    "STT",
+    "Ngày giao dịch",
+    "Loại",
+    "Danh mục",
+    "Ví tiền",
+    "Số tiền (VNĐ)",
+    "Mô tả",
 ]
+
+
+def _format_csv_amount(amount: Decimal) -> str:
+    """Định dạng số tiền thuần cho Excel: bỏ phần '.00' nếu là số nguyên VNĐ để dễ nhìn và tính SUM ngay."""
+    quantized = Decimal(amount).quantize(Decimal("0.01"))
+    if quantized == quantized.to_integral_value():
+        return str(int(quantized))
+    return f"{quantized:.2f}"
 
 
 class TransactionNotFoundError(Exception):
@@ -246,11 +253,16 @@ def export_transactions_csv(
     order_clauses = _build_transaction_order(order)
 
     stmt = (
-        select(Transaction, Category.name)
+        select(Transaction, Category.name, Wallet.name)
         .join(
             Category,
             (Category.id == Transaction.category_id)
             & (Category.user_id == Transaction.user_id),
+        )
+        .outerjoin(
+            Wallet,
+            (Wallet.id == Transaction.wallet_id)
+            & (Wallet.user_id == Transaction.user_id),
         )
         .where(*conditions)
         .order_by(*order_clauses)
@@ -261,17 +273,17 @@ def export_transactions_csv(
     writer = csv.writer(buffer, lineterminator="\r\n")
     writer.writerow(CSV_EXPORT_HEADERS)
 
-    for tx, category_name in rows:
+    for idx, (tx, category_name, wallet_name) in enumerate(rows, start=1):
+        tx_type_label = "Thu nhập" if tx.type == "income" else "Chi tiêu"
         writer.writerow(
             [
-                tx.id,
-                tx.transaction_date.isoformat(),
-                tx.type,
-                tx.category_id,
+                idx,
+                tx.transaction_date.strftime("%d/%m/%Y"),
+                tx_type_label,
                 _sanitize_csv_text(category_name),
-                f"{tx.amount:.2f}",
+                _sanitize_csv_text(wallet_name),
+                _format_csv_amount(tx.amount),
                 _sanitize_csv_text(tx.description),
-                tx.created_at.isoformat(),
             ]
         )
 

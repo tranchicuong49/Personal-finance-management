@@ -345,16 +345,21 @@ def test_export_transactions_csv_uc37(client, make_user_and_headers):
     empty_rows = list(csv.reader(io.StringIO(empty_export.content.decode("utf-8-sig"))))
     assert empty_rows == [
         [
-            "id",
-            "transaction_date",
-            "type",
-            "category_id",
-            "category_name",
-            "amount",
-            "description",
-            "created_at",
+            "STT",
+            "Ngày giao dịch",
+            "Loại",
+            "Danh mục",
+            "Ví tiền",
+            "Số tiền (VNĐ)",
+            "Mô tả",
         ]
     ]
+
+    wallet_bank = client.post(
+        "/wallets",
+        headers=headers_a,
+        json={"name": "Vietcombank", "type": "bank", "initial_balance": "5000000.00"},
+    ).json()
 
     cat_food = client.post(
         "/categories",
@@ -387,13 +392,14 @@ def test_export_transactions_csv_uc37(client, make_user_and_headers):
         )
         assert r.status_code == 201
 
-    # Thêm 1 giao dịch thu nhập có chuỗi bắt đầu bằng '=' để kiểm thử chống Excel Formula Injection
+    # Thêm 1 giao dịch thu nhập gắn Ví Vietcombank & có chuỗi bắt đầu bằng '=' để kiểm thử chống Excel Formula Injection
     r_inc = client.post(
         "/transactions",
         headers=headers_a,
         json={
             "category_id": cat_salary["id"],
-            "amount": "20000000.00",
+            "wallet_id": wallet_bank["id"],
+            "amount": "20000000.50",
             "type": "income",
             "description": "=SUM(A1:A10)",
             "transaction_date": "2026-12-25",
@@ -424,14 +430,20 @@ def test_export_transactions_csv_uc37(client, make_user_and_headers):
     assert all_resp.content.startswith(b"\xef\xbb\xbf")
     parsed_all = list(csv.DictReader(io.StringIO(all_resp.content.decode("utf-8-sig"))))
     assert len(parsed_all) == 25
-    assert parsed_all[0]["transaction_date"] == "2026-12-01"
-    assert parsed_all[0]["category_name"] == "Ăn uống"
-    assert parsed_all[0]["amount"] == "10000.00"
-    assert parsed_all[-1]["transaction_date"] == "2026-12-25"
-    assert parsed_all[-1]["type"] == "income"
-    assert parsed_all[-1]["category_name"] == "Lương thưởng"
+    assert parsed_all[0]["STT"] == "1"
+    assert parsed_all[0]["Ngày giao dịch"] == "01/12/2026"
+    assert parsed_all[0]["Loại"] == "Chi tiêu"
+    assert parsed_all[0]["Danh mục"] == "Ăn uống"
+    assert parsed_all[0]["Ví tiền"] == ""
+    assert parsed_all[0]["Số tiền (VNĐ)"] == "10000"
+    assert parsed_all[-1]["STT"] == "25"
+    assert parsed_all[-1]["Ngày giao dịch"] == "25/12/2026"
+    assert parsed_all[-1]["Loại"] == "Thu nhập"
+    assert parsed_all[-1]["Danh mục"] == "Lương thưởng"
+    assert parsed_all[-1]["Ví tiền"] == "Vietcombank"
+    assert parsed_all[-1]["Số tiền (VNĐ)"] == "20000000.50"
     # Chuỗi nguy hiểm '=SUM(A1:A10)' phải được escape dấu nháy đơn ở đầu
-    assert parsed_all[-1]["description"] == "'=SUM(A1:A10)"
+    assert parsed_all[-1]["Mô tả"] == "'=SUM(A1:A10)"
 
     # 2. Xuất có áp dụng bộ lọc kết hợp (khoảng ngày + loại + khoảng tiền + keyword)
     filtered_resp = client.get(
@@ -455,11 +467,11 @@ def test_export_transactions_csv_uc37(client, make_user_and_headers):
         csv.DictReader(io.StringIO(filtered_resp.content.decode("utf-8-sig")))
     )
     # Các ngày 12, 13, 14, 15 tương ứng 120k, 130k, 140k, 150k (sắp xếp mặc định desc)
-    assert [row["amount"] for row in parsed_filtered] == [
-        "150000.00",
-        "140000.00",
-        "130000.00",
-        "120000.00",
+    assert [row["Số tiền (VNĐ)"] for row in parsed_filtered] == [
+        "150000",
+        "140000",
+        "130000",
+        "120000",
     ]
 
     # 3. Kiểm tra lỗi khoảng lọc không hợp lệ trên endpoint export -> 400
