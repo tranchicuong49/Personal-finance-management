@@ -4,7 +4,9 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  Repeat,
   Sun,
+  Target,
   UserCircle2,
   Wallet,
   WalletCards,
@@ -17,6 +19,8 @@ const navItems = [
   { to: "/", label: "Tổng quan", icon: LayoutDashboard, end: true },
   { to: "/wallets", label: "Ví tiền", icon: WalletCards, end: false },
   { to: "/transactions", label: "Giao dịch", icon: ArrowLeftRight, end: false },
+  { to: "/budgets", label: "Ngân sách", icon: Target, end: false },
+  { to: "/recurring", label: "Định kỳ", icon: Repeat, end: false },
   { to: "/categories", label: "Danh mục", icon: FolderKanban, end: false },
   { to: "/profile", label: "Hồ sơ & Bảo mật", icon: UserCircle2, end: false },
 ];
