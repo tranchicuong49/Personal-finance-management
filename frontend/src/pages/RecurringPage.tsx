@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { CategoryIcon } from "../components/CategoryIcon";
+import { DatePicker } from "../components/DatePicker";
 import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import {
@@ -865,11 +866,10 @@ export function RecurringPage() {
                   <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                     {editingRule ? "Ngày chạy kế tiếp" : "Ngày bắt đầu chạy"}
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     required
                     value={scheduleDate}
-                    onChange={(e) => setScheduleDate(e.target.value)}
+                    onChange={setScheduleDate}
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
                   {editingRule && (
@@ -886,10 +886,10 @@ export function RecurringPage() {
                   <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Ngày kết thúc (tùy chọn)
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={setEndDate}
+                    placeholder="Không giới hạn"
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
                   {editingRule && (

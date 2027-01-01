@@ -21,6 +21,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { DatePicker } from "../components/DatePicker";
 import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import {
@@ -1105,11 +1106,10 @@ export function WalletsPage() {
                   <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Ngày chuyển
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     required
                     value={transferDate}
-                    onChange={(e) => setTransferDate(e.target.value)}
+                    onChange={setTransferDate}
                     className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none"
                   />
                 </div>

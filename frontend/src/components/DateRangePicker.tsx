@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
+import {
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  X,
+} from "lucide-react";
 import { formatDate, todayIsoDate } from "../lib/format";
 
 export interface DateRangePickerProps {
@@ -8,7 +14,10 @@ export interface DateRangePickerProps {
   onChange: (nextFrom: string, nextTo: string) => void;
 }
 
+type CalendarViewMode = "days" | "months" | "years";
+
 const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+const MONTH_LABELS = Array.from({ length: 12 }, (_, idx) => `Tháng ${idx + 1}`);
 
 function toIsoDate(year: number, monthIndex0: number, day: number): string {
   const m = String(monthIndex0 + 1).padStart(2, "0");
@@ -30,9 +39,8 @@ function parseYearMonth(iso: string): { year: number; month0: number } | null {
 }
 
 /**
- * Ô nút Logo Lịch chọn khoảng ngày 2 chạm kiểu ứng dụng Ngân hàng:
- * - Bấm chạm 1: Chọn Từ ngày
- * - Bấm chạm 2: Chọn Đến ngày (tự đảo chiều nếu chọn ngược & tự áp dụng đóng lịch)
+ * Ô nút Logo Lịch chọn khoảng ngày 2 chạm kiểu ứng dụng Ngân hàng,
+ * đồng bộ cơ chế tách riêng [Tháng 1..Tháng 12] và [Năm] (Bấm Năm -> 12 Tháng -> Ngày).
  */
 export function DateRangePicker({
   dateFrom,
@@ -50,8 +58,10 @@ export function DateRangePicker({
   }, [dateFrom, today]);
 
   const [open, setOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<CalendarViewMode>("days");
   const [viewYear, setViewYear] = useState(initialView.year);
   const [viewMonth0, setViewMonth0] = useState(initialView.month0);
+  const [yearBlockStart, setYearBlockStart] = useState(initialView.year - 4);
 
   // draftStart != null nghĩa là người dùng đã chạm lần 1, đang chờ chạm lần 2
   const [draftStart, setDraftStart] = useState<string | null>(null);
@@ -59,7 +69,6 @@ export function DateRangePicker({
 
   const hasActiveRange = Boolean(dateFrom || dateTo);
 
-  // Đóng lịch khi bấm ra ngoài hoặc nhấn phím Escape
   useEffect(() => {
     if (!open) return;
 
@@ -93,10 +102,12 @@ export function DateRangePicker({
   const togglePopover = () => {
     if (!open) {
       const target = parseYearMonth(dateFrom || today);
-      if (target) {
-        setViewYear(target.year);
-        setViewMonth0(target.month0);
-      }
+      const y = target ? target.year : new Date().getFullYear();
+      const m0 = target ? target.month0 : new Date().getMonth();
+      setViewYear(y);
+      setViewMonth0(m0);
+      setYearBlockStart(y - 4);
+      setViewMode("days");
       setDraftStart(null);
       setHoverDate(null);
       setOpen(true);
@@ -107,28 +118,39 @@ export function DateRangePicker({
     }
   };
 
-  const goPrevMonth = () => {
-    if (viewMonth0 === 0) {
-      setViewMonth0(11);
+  const handleStepPrev = () => {
+    if (viewMode === "days") {
+      if (viewMonth0 === 0) {
+        setViewMonth0(11);
+        setViewYear((y) => y - 1);
+      } else {
+        setViewMonth0((m) => m - 1);
+      }
+    } else if (viewMode === "months") {
       setViewYear((y) => y - 1);
     } else {
-      setViewMonth0((m) => m - 1);
+      setYearBlockStart((s) => s - 12);
     }
   };
 
-  const goNextMonth = () => {
-    if (viewMonth0 === 11) {
-      setViewMonth0(0);
+  const handleStepNext = () => {
+    if (viewMode === "days") {
+      if (viewMonth0 === 11) {
+        setViewMonth0(0);
+        setViewYear((y) => y + 1);
+      } else {
+        setViewMonth0((m) => m + 1);
+      }
+    } else if (viewMode === "months") {
       setViewYear((y) => y + 1);
     } else {
-      setViewMonth0((m) => m + 1);
+      setYearBlockStart((s) => s + 12);
     }
   };
 
-  // Ma trận các ô ngày trong tháng (Thứ 2 là cột đầu tiên)
   const calendarCells = useMemo(() => {
-    const firstDayJs = new Date(viewYear, viewMonth0, 1).getDay(); // 0 (CN) -> 6 (T7)
-    const leadingBlanks = (firstDayJs + 6) % 7; // Chuyển sang T2=0 .. CN=6
+    const firstDayJs = new Date(viewYear, viewMonth0, 1).getDay();
+    const leadingBlanks = (firstDayJs + 6) % 7;
     const daysInMonth = new Date(viewYear, viewMonth0 + 1, 0).getDate();
 
     const cells: Array<{ iso: string; day: number } | null> = [];
@@ -144,7 +166,11 @@ export function DateRangePicker({
     return cells;
   }, [viewYear, viewMonth0]);
 
-  // Xác định khoảng đang tô sáng (ưu tiên draftStart + hoverDate khi đang chọn dở)
+  const yearOptions = useMemo(
+    () => Array.from({ length: 12 }, (_, idx) => yearBlockStart + idx),
+    [yearBlockStart]
+  );
+
   const previewRange = useMemo(() => {
     if (draftStart) {
       const endCandidate = hoverDate || draftStart;
@@ -168,13 +194,11 @@ export function DateRangePicker({
 
   const handleDayClick = (clickedIso: string) => {
     if (!draftStart) {
-      // Chạm lần 1: chọn mốc đầu tiên
       setDraftStart(clickedIso);
       setHoverDate(clickedIso);
       return;
     }
 
-    // Chạm lần 2: chốt khoảng ngày, tự sắp xếp Từ ngày <= Đến ngày và đóng lịch
     const [finalFrom, finalTo] =
       draftStart <= clickedIso
         ? [draftStart, clickedIso]
@@ -238,7 +262,7 @@ export function DateRangePicker({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-[calc(100%+8px)] z-30 w-[296px] sm:w-[312px] rounded-2xl bg-white dark:bg-[#181B22] border border-zinc-200 dark:border-[#2A2F3A] shadow-xl p-4 select-none">
+        <div className="absolute left-0 top-[calc(100%+8px)] z-30 w-[304px] sm:w-[316px] rounded-2xl bg-white dark:bg-[#181B22] border border-zinc-200 dark:border-[#2A2F3A] shadow-xl p-4 select-none">
           {/* Thanh trạng thái hướng dẫn 2 bước chọn */}
           <div className="mb-3 rounded-xl bg-zinc-50 dark:bg-[#12141A] border border-zinc-200/80 dark:border-zinc-800 px-3 py-2">
             {draftStart ? (
@@ -268,88 +292,182 @@ export function DateRangePicker({
             )}
           </div>
 
-          {/* Điều hướng Tháng / Năm */}
-          <div className="flex items-center justify-between mb-3">
-            <button
-              type="button"
-              onClick={goPrevMonth}
-              className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              Tháng {viewMonth0 + 1} / {viewYear}
-            </span>
-            <button
-              type="button"
-              onClick={goNextMonth}
-              className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Tiêu đề thứ trong tuần */}
-          <div className="grid grid-cols-7 gap-1 mb-1 text-center">
-            {WEEKDAY_LABELS.map((label) => (
-              <span
-                key={label}
-                className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 py-1"
+          {/* Điều hướng tách riêng [Tháng 1..12] và [Năm] */}
+          <div className="flex items-center justify-between gap-1.5 mb-3">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setViewMode((prev) =>
+                    prev === "months" ? "days" : "months"
+                  )
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  viewMode === "months"
+                    ? "bg-[#F5B800] border-[#F5B800] text-[#111318]"
+                    : "bg-zinc-50 dark:bg-[#12141A] border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 hover:border-amber-400"
+                }`}
               >
-                {label}
-              </span>
-            ))}
+                {MONTH_LABELS[viewMonth0]}
+                <ChevronDown className="h-3.5 w-3.5 opacity-75" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (viewMode === "years") {
+                    setViewMode("days");
+                  } else {
+                    setYearBlockStart(viewYear - 4);
+                    setViewMode("years");
+                  }
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  viewMode === "years"
+                    ? "bg-[#F5B800] border-[#F5B800] text-[#111318]"
+                    : "bg-zinc-50 dark:bg-[#12141A] border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 hover:border-amber-400"
+                }`}
+              >
+                {viewYear}
+                <ChevronDown className="h-3.5 w-3.5 opacity-75" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleStepPrev}
+                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleStepNext}
+                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
-          {/* Lưới ngày trong tháng */}
-          <div
-            className="grid grid-cols-7 gap-y-1"
-            onMouseLeave={() => {
-              if (draftStart) setHoverDate(draftStart);
-            }}
-          >
-            {calendarCells.map((cell, idx) => {
-              if (!cell) {
-                return <div key={`blank-${idx}`} className="h-9" />;
-              }
+          {viewMode === "years" && (
+            <div>
+              <p className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 mb-2">
+                Chọn năm ({yearOptions[0]} – {yearOptions[yearOptions.length - 1]})
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {yearOptions.map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => {
+                      setViewYear(yr);
+                      setViewMode("months");
+                    }}
+                    className={`py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      yr === viewYear
+                        ? "bg-[#F5B800] border-[#F5B800] text-[#111318]"
+                        : "bg-zinc-50/70 dark:bg-[#12141A] border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-amber-400 hover:text-amber-600 dark:hover:text-amber-300"
+                    }`}
+                  >
+                    {yr}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-              const isStart = previewRange?.start === cell.iso;
-              const isEnd = previewRange?.end === cell.iso;
-              const isBetween =
-                previewRange !== null &&
-                cell.iso > previewRange.start &&
-                cell.iso < previewRange.end;
-              const isToday = cell.iso === today;
+          {viewMode === "months" && (
+            <div>
+              <p className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 mb-2">
+                Chọn tháng trong năm {viewYear}
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {MONTH_LABELS.map((label, mIdx) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      setViewMonth0(mIdx);
+                      setViewMode("days");
+                    }}
+                    className={`py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      mIdx === viewMonth0
+                        ? "bg-[#F5B800] border-[#F5B800] text-[#111318]"
+                        : "bg-zinc-50/70 dark:bg-[#12141A] border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-amber-400 hover:text-amber-600 dark:hover:text-amber-300"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-              let cellClasses =
-                "text-zinc-700 dark:text-zinc-200 hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300 rounded-lg";
+          {viewMode === "days" && (
+            <>
+              <div className="grid grid-cols-7 gap-1 mb-1 text-center">
+                {WEEKDAY_LABELS.map((label) => (
+                  <span
+                    key={label}
+                    className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 py-1"
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
 
-              if (isStart || isEnd) {
-                cellClasses =
-                  "bg-[#F5B800] text-[#111318] font-bold rounded-lg shadow-xs";
-              } else if (isBetween) {
-                cellClasses =
-                  "bg-[#F5B800]/15 text-amber-800 dark:text-amber-200 font-medium rounded-none";
-              } else if (isToday) {
-                cellClasses =
-                  "text-amber-600 dark:text-amber-400 font-bold ring-1 ring-amber-400/60 rounded-lg hover:bg-amber-500/15";
-              }
+              <div
+                className="grid grid-cols-7 gap-y-1"
+                onMouseLeave={() => {
+                  if (draftStart) setHoverDate(draftStart);
+                }}
+              >
+                {calendarCells.map((cell, idx) => {
+                  if (!cell) {
+                    return <div key={`blank-${idx}`} className="h-9" />;
+                  }
 
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  onClick={() => handleDayClick(cell.iso)}
-                  onMouseEnter={() => {
-                    if (draftStart) setHoverDate(cell.iso);
-                  }}
-                  className={`h-9 w-full text-xs inline-flex items-center justify-center transition-colors cursor-pointer ${cellClasses}`}
-                >
-                  {cell.day}
-                </button>
-              );
-            })}
-          </div>
+                  const isStart = previewRange?.start === cell.iso;
+                  const isEnd = previewRange?.end === cell.iso;
+                  const isBetween =
+                    previewRange !== null &&
+                    cell.iso > previewRange.start &&
+                    cell.iso < previewRange.end;
+                  const isToday = cell.iso === today;
+
+                  let cellClasses =
+                    "text-zinc-700 dark:text-zinc-200 hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300 rounded-lg";
+
+                  if (isStart || isEnd) {
+                    cellClasses =
+                      "bg-[#F5B800] text-[#111318] font-bold rounded-lg shadow-xs";
+                  } else if (isBetween) {
+                    cellClasses =
+                      "bg-[#F5B800]/15 text-amber-800 dark:text-amber-200 font-medium rounded-none";
+                  } else if (isToday) {
+                    cellClasses =
+                      "text-amber-600 dark:text-amber-400 font-bold ring-1 ring-amber-400/60 rounded-lg hover:bg-amber-500/15";
+                  }
+
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      onClick={() => handleDayClick(cell.iso)}
+                      onMouseEnter={() => {
+                        if (draftStart) setHoverDate(cell.iso);
+                      }}
+                      className={`h-9 w-full text-xs inline-flex items-center justify-center transition-colors cursor-pointer ${cellClasses}`}
+                    >
+                      {cell.day}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           {/* Phím chọn nhanh chuẩn App Ngân hàng */}
           <div className="mt-3 pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-1.5">
