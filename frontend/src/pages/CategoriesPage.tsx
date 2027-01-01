@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Pencil,
   Plus,
@@ -7,6 +7,11 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import {
+  CATEGORY_ICON_GROUPS,
+  CategoryIcon,
+  getCategoryIconOption,
+} from "../components/CategoryIcon";
 import { api } from "../lib/api";
 import { extractErrorMessage, formatDate } from "../lib/format";
 import type { Category, TransactionType } from "../types/api";
@@ -20,6 +25,8 @@ export function CategoriesPage() {
   const [editing, setEditing] = useState<Category | null>(null);
   const [name, setName] = useState("");
   const [type, setType] = useState<TransactionType>("expense");
+  const [icon, setIcon] = useState("utensils");
+  const [activeIconGroup, setActiveIconGroup] = useState<string>("all");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -44,6 +51,8 @@ export function CategoriesPage() {
     setEditing(null);
     setName("");
     setType(defaultType);
+    setIcon(defaultType === "income" ? "banknote" : "utensils");
+    setActiveIconGroup("all");
     setFormError(null);
     setModalOpen(true);
   };
@@ -52,6 +61,8 @@ export function CategoriesPage() {
     setEditing(cat);
     setName(cat.name);
     setType(cat.type);
+    setIcon(cat.icon || "tag");
+    setActiveIconGroup("all");
     setFormError(null);
     setModalOpen(true);
   };
@@ -65,11 +76,13 @@ export function CategoriesPage() {
         await api.patch<Category>(`/categories/${editing.id}`, {
           name: name.trim(),
           type,
+          icon,
         });
       } else {
         await api.post<Category>("/categories", {
           name: name.trim(),
           type,
+          icon,
         });
       }
       setModalOpen(false);
@@ -96,6 +109,15 @@ export function CategoriesPage() {
 
   const expenseCategories = categories.filter((c) => c.type === "expense");
   const incomeCategories = categories.filter((c) => c.type === "income");
+
+  const visibleIconGroups = useMemo(() => {
+    if (activeIconGroup === "all") {
+      return CATEGORY_ICON_GROUPS;
+    }
+    return CATEGORY_ICON_GROUPS.filter((g) => g.id === activeIconGroup);
+  }, [activeIconGroup]);
+
+  const selectedIconMeta = getCategoryIconOption(icon);
 
   const renderSection = (
     title: string,
@@ -149,13 +171,24 @@ export function CategoriesPage() {
                 key={cat.id}
                 className="py-3 flex items-center justify-between gap-3"
               >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                    {cat.name}
-                  </p>
-                  <p className="text-xs text-zinc-400 dark:text-zinc-500">
-                    Tạo ngày {formatDate(cat.created_at)}
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isExpense
+                        ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                        : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  >
+                    <CategoryIcon icon={cat.icon} className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                      {cat.name}
+                    </p>
+                    <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                      Tạo ngày {formatDate(cat.created_at)}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
@@ -232,7 +265,7 @@ export function CategoriesPage() {
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] shadow-xl w-full max-w-md p-6">
+          <div className="bg-white dark:bg-[#181B22] rounded-2xl border border-zinc-200 dark:border-[#262A34] shadow-xl w-full max-w-lg p-6 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
                 {editing ? "Cập nhật danh mục" : "Tạo danh mục mới"}
@@ -256,15 +289,27 @@ export function CategoriesPage() {
                 <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Tên danh mục
                 </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={100}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ví dụ: Ăn uống, Lương tháng..."
-                  className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-                />
+                <div className="flex items-center gap-2.5">
+                  <div
+                    title={`Icon đang chọn: ${selectedIconMeta.label}`}
+                    className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                      type === "expense"
+                        ? "bg-rose-500/10 border-rose-400/40 text-rose-600 dark:text-rose-300"
+                        : "bg-emerald-500/10 border-emerald-400/40 text-emerald-600 dark:text-emerald-300"
+                    }`}
+                  >
+                    <CategoryIcon icon={icon} className="h-5 w-5" />
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ví dụ: Đi bơi, Cầu lông, Trà sữa..."
+                    className="flex-1 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
               </div>
 
               <div>
@@ -300,6 +345,79 @@ export function CategoriesPage() {
                     Lưu ý: Chỉ đổi được loại khi danh mục chưa có giao dịch sử dụng.
                   </p>
                 )}
+              </div>
+
+              {/* Bảng chọn Icon phân theo 8 nhóm */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                    Biểu tượng danh mục
+                  </label>
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold">
+                    {selectedIconMeta.label}
+                  </span>
+                </div>
+
+                {/* Thanh lọc nhanh theo 8 nhóm */}
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveIconGroup("all")}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      activeIconGroup === "all"
+                        ? "bg-[#F5B800] text-[#111318]"
+                        : "bg-zinc-100 dark:bg-[#12141A] text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+                    }`}
+                  >
+                    Tất cả
+                  </button>
+                  {CATEGORY_ICON_GROUPS.map((grp) => (
+                    <button
+                      key={grp.id}
+                      type="button"
+                      onClick={() => setActiveIconGroup(grp.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        activeIconGroup === grp.id
+                          ? "bg-[#F5B800] text-[#111318]"
+                          : "bg-zinc-100 dark:bg-[#12141A] text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+                      }`}
+                    >
+                      {grp.shortLabel}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Khung lưới icon chia theo từng nhóm */}
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#12141A] p-3 max-h-56 overflow-y-auto space-y-3.5">
+                  {visibleIconGroups.map((grp) => (
+                    <div key={grp.id}>
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 mb-2">
+                        {grp.label}
+                      </p>
+                      <div className="grid grid-cols-7 sm:grid-cols-9 gap-1.5">
+                        {grp.icons.map((opt) => {
+                          const isSelected = icon === opt.key;
+                          const OptIcon = opt.Icon;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              title={opt.label}
+                              onClick={() => setIcon(opt.key)}
+                              className={`h-9 w-full rounded-xl inline-flex items-center justify-center border transition-all cursor-pointer ${
+                                isSelected
+                                  ? "bg-[#F5B800] border-[#F5B800] text-[#111318] shadow-xs ring-2 ring-amber-400/30"
+                                  : "bg-white dark:bg-[#181B22] border-zinc-200/80 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:border-amber-400 hover:text-amber-600 dark:hover:text-amber-300"
+                              }`}
+                            >
+                              <OptIcon className="h-4 w-4" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="flex justify-end gap-2.5 pt-2">

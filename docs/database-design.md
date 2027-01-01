@@ -67,7 +67,7 @@ Lưu danh mục thu nhập và chi tiêu riêng của từng người dùng.
 | `user_id` | `INTEGER` | `FK`, `NOT NULL` | Chủ sở hữu (`users.id`) |
 | `name` | `VARCHAR(100)` | `NOT NULL` | Tên danh mục |
 | `type` | `VARCHAR(10)` | `NOT NULL`, `CHECK` | `income` hoặc `expense` |
-| `icon` | `VARCHAR(50)` | `NULL` | *(Mới v1)* Tên icon đại diện (tùy chọn) |
+| `icon` | `VARCHAR(50)` | `NOT NULL`, `DEFAULT 'tag'` | *(Mới v1)* Mã định danh icon đại diện (15 danh mục mặc định có sẵn icon riêng, hỗ trợ chọn icon theo 8 nhóm) |
 | `color` | `VARCHAR(20)` | `NULL` | *(Mới v1)* Mã màu HEX đại diện, VD `#4f46e5` (tùy chọn) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `DEFAULT now()` | Thời điểm tạo |
 

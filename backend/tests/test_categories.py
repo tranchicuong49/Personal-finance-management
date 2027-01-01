@@ -223,15 +223,33 @@ def test_default_categories_seeded_on_register_br23(
     ).json()
     assert len(exp_cats) == 10
     assert len(inc_cats) == 5
-    assert {c["name"] for c in inc_cats} == {
-        "Lương",
-        "Thưởng & Phụ cấp",
-        "Kinh doanh & Freelance",
-        "Đầu tư & Tiền lãi",
-        "Thu nhập khác",
+    assert {c["name"]: c["icon"] for c in inc_cats} == {
+        "Lương": "banknote",
+        "Thưởng & Phụ cấp": "award",
+        "Kinh doanh & Freelance": "briefcase",
+        "Đầu tư & Tiền lãi": "trending-up",
+        "Thu nhập khác": "coins",
     }
 
-    # Người dùng xóa 2 danh mục mặc định chưa sử dụng -> xóa vĩnh viễn còn 13 danh mục
+    # Tạo danh mục mới có chọn icon thể thao (racket) và cập nhật sang icon bơi lội (swim)
+    custom_resp = client.post(
+        "/categories",
+        headers=headers,
+        json={"name": "Cầu lông cuối tuần", "type": "expense", "icon": "racket"},
+    )
+    assert custom_resp.status_code == 201
+    custom_cat = custom_resp.json()
+    assert custom_cat["icon"] == "racket"
+
+    upd_icon = client.patch(
+        f"/categories/{custom_cat['id']}",
+        headers=headers,
+        json={"icon": "swim"},
+    )
+    assert upd_icon.status_code == 200
+    assert upd_icon.json()["icon"] == "swim"
+
+    # Người dùng xóa 2 danh mục mặc định chưa sử dụng -> xóa vĩnh viễn
     assert client.delete(f"/categories/{exp_cats[0]['id']}", headers=headers).status_code == 204
     assert client.delete(f"/categories/{inc_cats[0]['id']}", headers=headers).status_code == 204
-    assert len(client.get("/categories", headers=headers).json()) == 13
+    assert len(client.get("/categories", headers=headers).json()) == 14

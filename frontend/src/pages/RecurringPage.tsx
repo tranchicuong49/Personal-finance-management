@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { CategoryIcon } from "../components/CategoryIcon";
 import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import {
@@ -543,12 +544,13 @@ export function RecurringPage() {
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <span
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold ${
                           isIncome
                             ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                             : "bg-rose-500/10 text-rose-700 dark:text-rose-300"
                         }`}
                       >
+                        <CategoryIcon icon={cat?.icon} className="h-3.5 w-3.5" />
                         {cat ? cat.name : `Danh mục #${rule.category_id}`}
                       </span>
 

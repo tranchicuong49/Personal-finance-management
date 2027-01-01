@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { CategoryIcon } from "../components/CategoryIcon";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
@@ -574,12 +575,13 @@ export function TransactionsPage() {
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${
                             isIncome
                               ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                               : "bg-rose-500/10 text-rose-700 dark:text-rose-300"
                           }`}
                         >
+                          <CategoryIcon icon={cat?.icon} className="h-3.5 w-3.5" />
                           {cat ? cat.name : `#${tx.category_id}`}
                         </span>
                       </td>

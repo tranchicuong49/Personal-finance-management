@@ -13,6 +13,7 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from "recharts";
+import { CategoryIcon } from "../components/CategoryIcon";
 import { useTheme } from "../contexts/ThemeContext";
 import { api } from "../lib/api";
 import { getChartPalette, getChartUiTokens } from "../lib/chartTheme";
@@ -117,7 +118,7 @@ export function DashboardPage() {
   }, [loadDashboard]);
 
   const isNegativeBalance = Number(summary.balance) < 0;
-  const categoryNameMap = new Map(categories.map((c) => [c.id, c.name]));
+  const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
   const pieData = catStats.items.map((item) => ({
     name: item.category_name,
@@ -343,6 +344,10 @@ export function DashboardPage() {
                             className="h-2.5 w-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: sliceColor }}
                           />
+                          <CategoryIcon
+                            icon={categoryMap.get(item.category_id)?.icon}
+                            className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400"
+                          />
                           {item.category_name}
                         </span>
                         <span className="text-zinc-600 dark:text-amber-300 font-semibold shrink-0">
@@ -392,20 +397,31 @@ export function DashboardPage() {
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {recentTx.map((tx) => {
                 const isIncome = tx.type === "income";
+                const cat = categoryMap.get(tx.category_id);
                 return (
                   <li
                     key={tx.id}
                     className="py-3 flex items-center justify-between gap-3"
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                        {categoryNameMap.get(tx.category_id) ||
-                          `Danh mục #${tx.category_id}`}
-                      </p>
-                      <p className="text-xs text-zinc-400 dark:text-zinc-500 truncate">
-                        {formatDate(tx.transaction_date)}
-                        {tx.description ? ` · ${tx.description}` : ""}
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${
+                          isIncome
+                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                            : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                        }`}
+                      >
+                        <CategoryIcon icon={cat?.icon} className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                          {cat?.name || `Danh mục #${tx.category_id}`}
+                        </p>
+                        <p className="text-xs text-zinc-400 dark:text-zinc-500 truncate">
+                          {formatDate(tx.transaction_date)}
+                          {tx.description ? ` · ${tx.description}` : ""}
+                        </p>
+                      </div>
                     </div>
                     <span
                       className={`text-sm font-semibold whitespace-nowrap ${

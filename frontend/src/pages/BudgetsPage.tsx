@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { CategoryIcon } from "../components/CategoryIcon";
 import { MoneyInput } from "../components/MoneyInput";
 import { api } from "../lib/api";
 import { extractErrorMessage, formatCurrency } from "../lib/format";
@@ -141,6 +142,11 @@ export function BudgetsPage() {
   useEffect(() => {
     void fetchMonthlyBudgets();
   }, [fetchMonthlyBudgets]);
+
+  const expenseCategoryMap = useMemo(
+    () => new Map(expenseCategories.map((c) => [c.id, c])),
+    [expenseCategories]
+  );
 
   // Danh sách danh mục Chi tiêu chưa được đặt ngân sách trong tháng đang chọn
   const availableCategories = useMemo(() => {
@@ -561,16 +567,24 @@ export function BudgetsPage() {
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-3">
-                      <div className="min-w-0">
-                        <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                          {item.category_name}
-                        </h3>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                          Hạn mức:{" "}
-                          <strong className="text-zinc-800 dark:text-zinc-200">
-                            {formatCurrency(item.limit_amount)}
-                          </strong>
-                        </p>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="h-9 w-9 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                          <CategoryIcon
+                            icon={expenseCategoryMap.get(item.category_id)?.icon}
+                            className="h-4 w-4"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                            {item.category_name}
+                          </h3>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            Hạn mức:{" "}
+                            <strong className="text-zinc-800 dark:text-zinc-200">
+                              {formatCurrency(item.limit_amount)}
+                            </strong>
+                          </p>
+                        </div>
                       </div>
 
                       <span

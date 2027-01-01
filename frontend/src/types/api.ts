@@ -21,17 +21,20 @@ export interface Category {
   id: number;
   name: string;
   type: TransactionType;
+  icon: string;
   created_at: string;
 }
 
 export interface CategoryCreatePayload {
   name: string;
   type: TransactionType;
+  icon?: string;
 }
 
 export interface CategoryUpdatePayload {
   name?: string;
   type?: TransactionType;
+  icon?: string;
 }
 
 export interface Transaction {

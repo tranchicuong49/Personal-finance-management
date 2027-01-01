@@ -13,24 +13,24 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.category import CategoryCreate, CategoryUpdate
 
-DEFAULT_CATEGORIES: tuple[tuple[str, Literal["income", "expense"]], ...] = (
-    # 10 danh mục Chi tiêu phổ biến
-    ("Ăn uống", "expense"),
-    ("Di chuyển", "expense"),
-    ("Nhà ở", "expense"),
-    ("Hóa đơn & Tiện ích", "expense"),
-    ("Mua sắm", "expense"),
-    ("Sức khỏe", "expense"),
-    ("Giáo dục", "expense"),
-    ("Giải trí & Du lịch", "expense"),
-    ("Quà tặng & Hiếu hỉ", "expense"),
-    ("Chi tiêu khác", "expense"),
-    # 5 danh mục Thu nhập phổ biến
-    ("Lương", "income"),
-    ("Thưởng & Phụ cấp", "income"),
-    ("Kinh doanh & Freelance", "income"),
-    ("Đầu tư & Tiền lãi", "income"),
-    ("Thu nhập khác", "income"),
+DEFAULT_CATEGORIES: tuple[tuple[str, Literal["income", "expense"], str], ...] = (
+    # 10 danh mục Chi tiêu phổ biến kèm icon mặc định
+    ("Ăn uống", "expense", "utensils"),
+    ("Di chuyển", "expense", "car"),
+    ("Nhà ở", "expense", "home"),
+    ("Hóa đơn & Tiện ích", "expense", "zap"),
+    ("Mua sắm", "expense", "shopping-bag"),
+    ("Sức khỏe", "expense", "heart-pulse"),
+    ("Giáo dục", "expense", "graduation-cap"),
+    ("Giải trí & Du lịch", "expense", "gamepad-2"),
+    ("Quà tặng & Hiếu hỉ", "expense", "gift"),
+    ("Chi tiêu khác", "expense", "layers"),
+    # 5 danh mục Thu nhập phổ biến kèm icon mặc định
+    ("Lương", "income", "banknote"),
+    ("Thưởng & Phụ cấp", "income", "award"),
+    ("Kinh doanh & Freelance", "income", "briefcase"),
+    ("Đầu tư & Tiền lãi", "income", "trending-up"),
+    ("Thu nhập khác", "income", "coins"),
 )
 
 
@@ -90,6 +90,7 @@ def create_category(
         user_id=current_user.id,
         name=data.name,
         type=data.type,
+        icon=data.icon,
     )
     db.add(category)
     try:
@@ -118,7 +119,7 @@ def seed_default_categories_for_user(
     }
 
     added: list[Category] = []
-    for default_name, default_type in DEFAULT_CATEGORIES:
+    for default_name, default_type, default_icon in DEFAULT_CATEGORIES:
         key = (default_name.strip().lower(), default_type)
         if key in existing_keys:
             continue
@@ -126,6 +127,7 @@ def seed_default_categories_for_user(
             user_id=user_id,
             name=default_name,
             type=default_type,
+            icon=default_icon,
         )
         db.add(cat)
         added.append(cat)
@@ -180,8 +182,13 @@ def update_category(
     updates = data.model_dump(exclude_unset=True)
     new_name = updates.get("name", category.name)
     new_type = updates.get("type", category.type)
+    new_icon = updates.get("icon", category.icon)
 
-    if new_name == category.name and new_type == category.type:
+    if (
+        new_name == category.name
+        and new_type == category.type
+        and new_icon == category.icon
+    ):
         return category
 
     if new_type != category.type and category_has_transactions(db, category.id):
@@ -189,17 +196,19 @@ def update_category(
             "Không thể thay đổi loại danh mục khi đã có giao dịch sử dụng"
         )
 
-    dup_stmt = select(Category).where(
-        Category.user_id == current_user.id,
-        Category.name == new_name,
-        Category.type == new_type,
-        Category.id != category.id,
-    )
-    if db.scalar(dup_stmt) is not None:
-        raise CategoryAlreadyExistsError("Danh mục đã tồn tại")
+    if new_name != category.name or new_type != category.type:
+        dup_stmt = select(Category).where(
+            Category.user_id == current_user.id,
+            Category.name == new_name,
+            Category.type == new_type,
+            Category.id != category.id,
+        )
+        if db.scalar(dup_stmt) is not None:
+            raise CategoryAlreadyExistsError("Danh mục đã tồn tại")
 
     category.name = new_name
     category.type = new_type
+    category.icon = new_icon
     db.add(category)
     try:
         db.commit()

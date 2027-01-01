@@ -36,6 +36,12 @@ class Category(Base):
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     type: Mapped[str] = mapped_column(String(10), nullable=False)
+    icon: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="tag",
+        server_default="tag",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
