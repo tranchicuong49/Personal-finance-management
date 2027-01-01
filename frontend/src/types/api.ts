@@ -34,12 +34,6 @@ export interface CategoryUpdatePayload {
   type?: TransactionType;
 }
 
-export interface CategorySeedResponse {
-  added_count: number;
-  total_count: number;
-  items: Category[];
-}
-
 export interface Transaction {
   id: number;
   category_id: number;

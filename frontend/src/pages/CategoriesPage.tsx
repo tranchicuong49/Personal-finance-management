@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Pencil,
   Plus,
-  Sparkles,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -10,18 +9,12 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { extractErrorMessage, formatDate } from "../lib/format";
-import type {
-  Category,
-  CategorySeedResponse,
-  TransactionType,
-} from "../types/api";
+import type { Category, TransactionType } from "../types/api";
 
 export function CategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
-  const [seedingDefaults, setSeedingDefaults] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
@@ -85,33 +78,6 @@ export function CategoriesPage() {
       setFormError(extractErrorMessage(err, "Lưu danh mục thất bại."));
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleRestoreDefaults = async () => {
-    setError(null);
-    setSuccessMsg(null);
-    setSeedingDefaults(true);
-    try {
-      const res = await api.post<CategorySeedResponse>(
-        "/categories/seed-defaults"
-      );
-      setCategories(res.data.items);
-      if (res.data.added_count > 0) {
-        setSuccessMsg(
-          `Đã bổ sung ${res.data.added_count} danh mục cơ bản mặc định vào tài khoản của bạn.`
-        );
-      } else {
-        setSuccessMsg(
-          "Tài khoản của bạn đã có đầy đủ toàn bộ 15 danh mục cơ bản mặc định."
-        );
-      }
-    } catch (err) {
-      setError(
-        extractErrorMessage(err, "Không thể khôi phục danh mục mặc định.")
-      );
-    } finally {
-      setSeedingDefaults(false);
     }
   };
 
@@ -228,16 +194,6 @@ export function CategoriesPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            type="button"
-            disabled={seedingDefaults}
-            onClick={handleRestoreDefaults}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#121418] hover:bg-zinc-800 dark:bg-[#181B22] dark:hover:bg-zinc-800 disabled:opacity-50 text-amber-400 border border-zinc-800 dark:border-[#262A34] font-semibold px-4 py-2.5 text-sm shadow-xs transition-colors cursor-pointer"
-          >
-            <Sparkles className="h-4 w-4" />
-            {seedingDefaults ? "Đang bổ sung..." : "Khôi phục mặc định"}
-          </button>
-
-          <button
             onClick={() => openCreateModal("expense")}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#EAB308] text-[#111318] font-bold px-4 py-2.5 text-sm shadow-xs transition-colors cursor-pointer"
           >
@@ -250,12 +206,6 @@ export function CategoriesPage() {
       {error && (
         <div className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
           {error}
-        </div>
-      )}
-
-      {successMsg && (
-        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
-          {successMsg}
         </div>
       )}
 

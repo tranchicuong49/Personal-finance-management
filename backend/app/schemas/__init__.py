@@ -8,7 +8,6 @@ from app.schemas.budget import (
 from app.schemas.category import (
     CategoryCreate,
     CategoryResponse,
-    CategorySeedResponse,
     CategoryUpdate,
 )
 from app.schemas.debt import (
@@ -80,7 +79,6 @@ __all__ = [
     "CategoryCreate",
     "CategoryUpdate",
     "CategoryResponse",
-    "CategorySeedResponse",
     "TransactionCreate",
     "TransactionUpdate",
     "TransactionResponse",
