@@ -76,7 +76,7 @@ personal-finance-management/
 │
 ├── frontend/                    # Phần Frontend Web (React + TypeScript + Vite)
 │   ├── src/
-│   │   ├── components/          # AppLayout, CategoryIcon, MoneyInput, DatePicker, DateRangePicker và ProtectedRoute
+│   │   ├── components/          # AppLayout, CategoryIcon, QuickCategoryCreator, MoneyInput, DatePicker, DateRangePicker, ProtectedRoute
 │   │   ├── contexts/            # AuthContext & ThemeContext (Light/Dark Mode)
 │   │   ├── lib/                 # Axios client, hàm định dạng & bảng màu biểu đồ chartTheme
 │   │   ├── pages/               # Login, Register, Dashboard, Wallets, Transactions, Budgets, Recurring, Categories, Profile

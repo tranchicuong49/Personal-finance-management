@@ -15,6 +15,7 @@ import {
 import { Link } from "react-router-dom";
 import { CategoryIcon } from "../components/CategoryIcon";
 import { MoneyInput } from "../components/MoneyInput";
+import { QuickCategoryCreator } from "../components/QuickCategoryCreator";
 import { api } from "../lib/api";
 import { extractErrorMessage, formatCurrency } from "../lib/format";
 import type {
@@ -104,8 +105,6 @@ export function BudgetsPage() {
 
   // Tạo nhanh danh mục Chi tiêu ngay trong Modal Ngân sách
   const [quickCatOpen, setQuickCatOpen] = useState(false);
-  const [quickCatName, setQuickCatName] = useState("");
-  const [creatingQuickCat, setCreatingQuickCat] = useState(false);
 
   const fetchExpenseCategories = useCallback(async () => {
     try {
@@ -197,7 +196,6 @@ export function BudgetsPage() {
     setLimitAmount("");
     setFormError(null);
     setQuickCatOpen(availableCategories.length === 0);
-    setQuickCatName("");
     setModalOpen(true);
   };
 
@@ -213,31 +211,6 @@ export function BudgetsPage() {
     setFormError(null);
     setQuickCatOpen(false);
     setModalOpen(true);
-  };
-
-  const handleQuickCreateCategory = async () => {
-    const trimmed = quickCatName.trim();
-    if (!trimmed) {
-      setFormError("Vui lòng nhập tên danh mục chi tiêu muốn tạo nhanh.");
-      return;
-    }
-    setFormError(null);
-    setCreatingQuickCat(true);
-    try {
-      const res = await api.post<Category>("/categories", {
-        name: trimmed,
-        type: "expense",
-      });
-      const newCat = res.data;
-      setExpenseCategories((prev) => [...prev, newCat]);
-      setSelectedCategoryId(String(newCat.id));
-      setQuickCatName("");
-      setQuickCatOpen(false);
-    } catch (err) {
-      setFormError(extractErrorMessage(err, "Không thể tạo nhanh danh mục."));
-    } finally {
-      setCreatingQuickCat(false);
-    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -727,24 +700,16 @@ export function BudgetsPage() {
                   </div>
 
                   {quickCatOpen && (
-                    <div className="mb-2.5 flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-400/30 p-2.5">
-                      <input
-                        type="text"
-                        maxLength={100}
-                        value={quickCatName}
-                        onChange={(e) => setQuickCatName(e.target.value)}
-                        placeholder="Tên danh mục chi tiêu mới..."
-                        className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] text-zinc-900 dark:text-zinc-100 px-3 py-1.5 text-xs focus:border-amber-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={creatingQuickCat}
-                        onClick={handleQuickCreateCategory}
-                        className="rounded-lg bg-[#F5B800] hover:bg-[#EAB308] disabled:opacity-60 text-[#111318] font-bold px-3 py-1.5 text-xs whitespace-nowrap cursor-pointer"
-                      >
-                        {creatingQuickCat ? "Đang tạo..." : "Tạo & chọn"}
-                      </button>
-                    </div>
+                    <QuickCategoryCreator
+                      type="expense"
+                      onCreated={(newCat) => {
+                        setFormError(null);
+                        setExpenseCategories((prev) => [...prev, newCat]);
+                        setSelectedCategoryId(String(newCat.id));
+                        setQuickCatOpen(false);
+                      }}
+                      onError={setFormError}
+                    />
                   )}
 
                   {availableCategories.length === 0 ? (
